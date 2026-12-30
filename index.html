@@ -1,0 +1,1027 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#120d06">
+<meta name="description" content="אוכלים 14 צחוקים אמיתיים, נוחתים בכוורת וזוכים בכרטיס חינם לערב הסטנדאפ.">
+<title>משחק הדבורה של הכוורת</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🐝%3C/text%3E%3C/svg%3E">
+
+<script>
+/* ==========================================================
+   הגדרות המשחק: כל מה שרוצים לשנות נמצא כאן
+   ========================================================== */
+const CONFIG = {
+  LAUGHS_TO_WIN: 14,        // כמה צחוקים אמיתיים צריך לאכול
+  GAME_SECONDS: 60,         // כמה שניות יש למשחק
+  HEARTS: 3,                // כמה לבבות יש בהתחלה
+  STINGS: 1,                // כמה עוקצים יש בהתחלה
+  TICKETS_URL: 'https://www.go-out.co/event/1798355565094?ref=a3af91i19g', // קישור הכרטיסים
+  TICKET_PREFIX: 'HIVE',    // תחילת מספר הכרטיס
+  INVITE_AFTER_LOSSES: 3,   // אחרי כמה הפסדים ברצף מופיעה ההזמנה לערב
+
+  // רמת קושי: הערך הראשון בתחילת המשחק, השני בסופו
+  SPAWN_EVERY: [0.76, 0.44],  // שניות בין אימוג'י לאימוג'י (קטן = צפוף יותר)
+  FALL_TIME:   [3.2, 1.7],    // שניות לחציית המסך (קטן = מהיר יותר)
+  HIVE_SPEED: 1.9,            // מהירות התנועה של הכוורת בסוף
+  LANDING_TOLERANCE: 19,      // כמה מותר לפספס את הפתח (גדול = קל יותר)
+
+  // התערובת שיורדת מלמעלה: real = צחוק אמיתי, fake = מזויף, bad = מכשול (יותר real = קל יותר)
+  MIX_START: ['real', 'real', 'fake', 'fake', 'bad', 'bad'],
+  MIX_END:   ['real', 'real', 'fake', 'fake', 'fake', 'bad', 'bad', 'bad'],
+
+  // האימוג'ים
+  REAL_LAUGHS: ['😂', '🤣', '😆'],
+  FAKE_FACES:  ['🙃', '😐', '😬'],
+  OBSTACLES:   ['😭', '😭', '🍅', '📱']
+};
+</script>
+
+<style>
+  :root {
+    color-scheme: dark;
+    --night: #120d06;
+    --wood: #241a0c;
+    --line: #4a3614;
+    --honey: #ffb915;
+    --honey-deep: #e08a00;
+    --cream: #fff2d0;
+    --muted: #cdb88a;
+    --red: #ff5a45;
+    --font: "Rubik", "Heebo", "Assistant", "Arial Hebrew", "Noto Sans Hebrew", "Segoe UI", system-ui, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--night);
+    color: var(--cream);
+    font-family: var(--font);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* רקע: שני זרקורים על במה חשוכה */
+  body {
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(60% 90% at 12% -10%, rgba(255,185,21,.20), transparent 70%),
+      radial-gradient(60% 90% at 88% -10%, rgba(255,185,21,.20), transparent 70%),
+      var(--night);
+  }
+  button, a { font: inherit; color: inherit; touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; }
+
+  /* ---------- כפתורים ---------- */
+  .btn {
+    display: flex; align-items: center; justify-content: center;
+    width: 100%; min-height: 56px; padding: 10px 20px;
+    border: 0; border-radius: 16px; cursor: pointer;
+    font-size: 1.2rem; font-weight: 800; text-decoration: none; text-align: center;
+  }
+  .btn-main { background: var(--honey); color: #1b1204; box-shadow: 0 5px 0 var(--honey-deep); }
+  .btn-main:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--honey-deep); }
+  .btn-line { background: transparent; color: var(--honey); border: 2px solid var(--honey); font-size: 1.05rem; min-height: 52px; }
+  .btn-line:active { background: rgba(255,185,21,.15); }
+  .btn-text { background: transparent; color: var(--muted); font-size: 1rem; font-weight: 600; min-height: 46px; text-decoration: underline; text-underline-offset: 4px; }
+
+  #mute {
+    position: fixed; z-index: 30;
+    top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left));
+    width: 44px; height: 44px; border-radius: 50%;
+    border: 1px solid var(--line); background: rgba(18,13,6,.8);
+    font-size: 1.15rem; cursor: pointer;
+  }
+
+  /* ---------- מסכים (פתיחה, ניצחון, הפסד) ---------- */
+  .screen {
+    position: fixed; inset: 0; z-index: 10;
+    overflow-y: auto; touch-action: pan-y;
+    padding: calc(14px + env(safe-area-inset-top)) 20px calc(18px + env(safe-area-inset-bottom));
+    display: flex;
+  }
+  .inner {
+    width: 100%; max-width: 430px; margin: auto;
+    display: flex; flex-direction: column; gap: 13px; text-align: center;
+  }
+  .hero { display: block; width: 100%; height: clamp(120px, 23vh, 210px); }
+  h1 { font-size: clamp(1.9rem, 8.6vw, 2.6rem); line-height: 1.08; font-weight: 900; color: var(--honey); text-wrap: balance; }
+  h2 { font-size: clamp(1.6rem, 7vw, 2.1rem); line-height: 1.15; font-weight: 900; color: var(--honey); text-wrap: balance; }
+  h1:focus, h2:focus { outline: none; }
+  .lead { font-size: 1.06rem; line-height: 1.45; text-wrap: balance; }
+  .host { direction: ltr; font-size: .95rem; font-weight: 600; color: var(--muted); }
+  .small { font-size: .92rem; line-height: 1.45; color: var(--muted); }
+  .stack { display: flex; flex-direction: column; gap: 14px; }
+
+  .rules { list-style: none; padding: 0; text-align: right; border-block: 1px solid var(--line); }
+  .rules li { display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: center; padding: 8px 0; font-size: .97rem; line-height: 1.35; }
+  .rules li + li { border-top: 1px solid var(--line); }
+  .rules .ico { font-size: 1.45rem; white-space: nowrap; display: flex; justify-content: center; gap: 3px; line-height: 1.2; }
+  .flip { display: inline-block; transform: rotate(180deg); }
+  .doubt { position: relative; }
+  .doubt::after { content: '?'; position: absolute; top: -8px; right: -5px; color: #fff; font-size: 1.1rem; font-weight: 900; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000; }
+  .rules b { color: var(--honey); }
+
+  /* ---------- מחיר הבדיחה ---------- */
+  .price {
+    align-self: center; max-width: 100%;
+    background: var(--honey); color: #1b1204;
+    padding: 14px 26px 16px; border-radius: 14px;
+    transform: rotate(-3deg);
+    animation: stamp .5s cubic-bezier(.2,1.5,.4,1) both;
+  }
+  .price span { display: block; font-size: .95rem; font-weight: 600; }
+  .price strong { display: block; font-size: clamp(1.55rem, 7.4vw, 2.2rem); line-height: 1.15; font-weight: 900; text-wrap: balance; }
+  @keyframes stamp { from { transform: rotate(9deg) scale(2); opacity: 0; } to { transform: rotate(-3deg) scale(1); opacity: 1; } }
+
+  .boost { display: flex; align-items: center; gap: 14px; text-align: right; padding: 11px 16px; border: 2px dashed var(--honey); border-radius: 16px; }
+  .boost .ico { font-size: 2rem; line-height: 1; }
+  .boost b { display: block; color: var(--honey); font-size: 1.08rem; }
+  .invite { font-weight: 700; line-height: 1.45; }
+
+  /* ---------- כרטיס זכייה ---------- */
+  .ticket {
+    background: var(--honey); color: #1b1204; padding: 18px 26px; border-radius: 16px;
+    -webkit-mask: radial-gradient(circle 13px at 0 50%, transparent 98%, #000) right / 51% 100% no-repeat, radial-gradient(circle 13px at 100% 50%, transparent 98%, #000) left / 51% 100% no-repeat;
+    mask: radial-gradient(circle 13px at 0 50%, transparent 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 13px at 100% 50%, transparent 98%, #000) right / 51% 100% no-repeat;
+  }
+  .ticket p { font-weight: 700; line-height: 1.4; }
+  .ticket .num { direction: ltr; display: block; font-size: clamp(1.7rem, 8.4vw, 2.4rem); font-weight: 900; font-variant-numeric: tabular-nums; margin: 4px 0; user-select: all; -webkit-user-select: all; }
+
+  /* ---------- אזור המשחק ---------- */
+  #game {
+    position: fixed; inset: 0; margin: auto;
+    width: min(100vw, max(56vh, 320px));
+    display: flex; flex-direction: column;
+    padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  /* רווח משמאל שומר מקום לכפתור ההשתקה */
+  .hud { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 60px; padding: 0 14px 0 62px; font-weight: 800; font-size: 1.2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hud bdi { direction: ltr; }
+  #hudHearts { font-size: 1.05rem; letter-spacing: 1px; }
+  #hudTime.low { color: var(--red); }
+  #field { flex: 1; min-height: 0; position: relative; border-block: 2px solid var(--line); overflow: hidden; cursor: none; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .controls { display: flex; align-items: center; justify-content: space-between; gap: 14px; height: 92px; padding: 0 16px; }
+  .controls p { font-size: .95rem; line-height: 1.35; color: var(--muted); }
+  #fire {
+    flex: none; min-width: 124px; height: 70px; border: 0; border-radius: 20px; cursor: pointer;
+    background: var(--honey); color: #1b1204; font-weight: 900; font-size: 1.15rem;
+    box-shadow: 0 5px 0 var(--honey-deep); touch-action: none;
+  }
+  #fire:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--honey-deep); }
+  #fire.empty { background: var(--wood); color: var(--muted); box-shadow: none; }
+
+  /* ---------- חלונית קישור ---------- */
+  dialog {
+    margin: auto; width: min(92vw, 400px); padding: 22px; border-radius: 20px;
+    border: 2px solid var(--honey); background: var(--wood); color: var(--cream); text-align: center;
+  }
+  dialog::backdrop { background: rgba(0,0,0,.72); }
+  dialog h3 { font-size: 1.35rem; color: var(--honey); }
+  #linkText { direction: ltr; display: block; overflow-wrap: anywhere; padding: 12px; border-radius: 12px; background: var(--night); color: var(--honey); user-select: all; -webkit-user-select: all; font-size: .98rem; line-height: 1.4; }
+
+  @media (max-height: 700px) {
+    .inner { gap: 9px; }
+    .hero { height: 104px; }
+    .rules li { padding: 5px 0; font-size: .92rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { .price { animation: none; } }
+</style>
+</head>
+<body>
+
+<button id="mute" type="button" aria-label="השתקת צלילים" aria-pressed="false">🔊</button>
+
+<!-- ===== מסך פתיחה ===== -->
+<main class="screen" id="screenStart">
+  <div class="inner">
+    <canvas class="hero" data-mood="happy" aria-hidden="true"></canvas>
+    <h1 tabindex="-1">משחק הדבורה של הכוורת</h1>
+    <p class="lead">הדבורה רעבה, והיא אוכלת רק צחוקים. מי שמביא אותה הביתה נכנס לסטנדאפ בחינם.</p>
+    <ul class="rules">
+      <li><span class="ico">😂🤣😆</span><span><b>לאכול:</b> <span data-cfg="laughs"></span> צחוקים אמיתיים תוך <span data-cfg="seconds"></span> שניות.</span></li>
+      <li><span class="ico">🙃😬<span class="flip">😂</span><span class="doubt">😆</span></span><span><b>לא להתפתות:</b> צחוק הפוך, צחוק עם סימן שאלה וחיוך של תמונת דרכון.</span></li>
+      <li><span class="ico">😭🍅📱</span><span><b>להתחמק:</b> בכי, עגבניות וטלפון שמצלצל באמצע המופע.</span></li>
+      <li><span class="ico">🐝🏠</span><span><b>לנחות:</b> הכוורת זזה. צריך לפגוע בדיוק בפתח.</span></li>
+    </ul>
+    <p class="small">מזיזים באצבע, בעכבר או בחצים. יש עוקץ אחד: כפתור, קליק או רווח.</p>
+    <button class="btn btn-main" id="btnStart" type="button">יאללה, מתחילים</button>
+    <p class="small" id="bestLine" hidden></p>
+    <p class="host">Hosted by Ran Cohen</p>
+  </div>
+</main>
+
+<!-- ===== המשחק ===== -->
+<section id="game" hidden aria-label="אזור המשחק">
+  <div class="hud">
+    <span id="hudLaughs" aria-label="צחוקים שנאכלו"></span>
+    <span id="hudHearts" aria-label="לבבות"></span>
+    <span id="hudTime" aria-label="שניות שנשארו"></span>
+  </div>
+  <div id="field"><canvas id="cv"></canvas></div>
+  <div class="controls">
+    <p id="hint"></p>
+    <button id="fire" type="button" tabindex="-1"></button>
+  </div>
+</section>
+
+<!-- ===== מסך ניצחון ===== -->
+<section class="screen" id="screenWin" hidden>
+  <div class="inner">
+    <canvas class="hero" data-mood="win" aria-hidden="true"></canvas>
+    <h2 tabindex="-1">נחיתה מושלמת! הכרטיס שלך</h2>
+    <div class="ticket">
+      <p>כרטיס חינם ל״הכוורת של הסטנדאפ״</p>
+      <span class="num" id="ticketNum"></span>
+      <p>יום רביעי, 21:30, Hive תל אביב</p>
+      <p style="font-weight:500;font-size:.85rem" id="ticketDate"></p>
+    </div>
+    <p class="lead">מציגים את המספר בכניסה. כדאי לצלם מסך עכשיו.</p>
+    <p class="small" id="winTime"></p>
+    <div class="stack">
+      <a class="btn btn-main js-tickets" target="_blank" rel="noopener">לכרטיסים נוספים</a>
+      <button class="btn btn-text" id="btnAgainWin" type="button">לשחק שוב</button>
+    </div>
+    <p class="host">Hosted by Ran Cohen</p>
+  </div>
+</section>
+
+<!-- ===== מסך הפסד ===== -->
+<section class="screen" id="screenLose" hidden>
+  <div class="inner">
+    <canvas class="hero" data-mood="sad" aria-hidden="true"></canvas>
+    <h2 tabindex="-1" id="loseTitle"></h2>
+    <div class="price"><span>מחיר הבדיחה הזאת:</span><strong id="losePrice"></strong></div>
+    <p class="lead" id="loseCheer"></p>
+    <div class="boost">
+      <span class="ico" id="boostIcon"></span>
+      <span><b id="boostName"></b><span id="boostDesc"></span></span>
+    </div>
+    <div class="stack">
+      <button class="btn btn-main" id="btnRetry" type="button">עוד ניסיון אחד!</button>
+      <a class="btn btn-line js-tickets" target="_blank" rel="noopener">לרכישת כרטיסים</a>
+    </div>
+    <p class="invite" id="loseInvite" hidden>בערב עצמו הצחוקים אמיתיים, בלי מזויפים. רביעי 21:30, Hive תל אביב.</p>
+  </div>
+</section>
+
+<!-- ===== חלונית קישור: נפתחת כשהדפדפן חוסם לשונית חדשה ===== -->
+<dialog id="linkBox" aria-labelledby="linkTitle">
+  <div class="stack">
+    <h3 id="linkTitle">הכרטיסים מחכים כאן</h3>
+    <p class="small">אם לא נפתחה לשונית חדשה, מעתיקים את הקישור ומדביקים בדפדפן.</p>
+    <a id="linkText" target="_blank" rel="noopener"></a>
+    <button class="btn btn-main" id="btnCopy" type="button">העתקת הקישור</button>
+    <button class="btn btn-text" id="btnCloseLink" type="button">חזרה למשחק</button>
+  </div>
+</dialog>
+
+<script>
+(() => {
+'use strict';
+
+/* ==========================================================
+   טקסטים קומיים
+   ========================================================== */
+// המחיר עולה מהפסד להפסד
+const PRICES = [
+  '9,999 ₪',
+  '74,000 ₪ ודבורה',
+  'כליה וצחוק',
+  'הכליה השנייה, בתשלומים',
+  'משכנתא ל-30 שנה וכפית דבש',
+  'דירת 3 חדרים בתל אביב, כולל הדייר',
+  'חניה קבועה בתל אביב',
+  'חצי מהמלכות והסיסמה לנטפליקס'
+];
+const priceFor = n => PRICES[n - 1] || `${n - PRICES.length} מיליארד ₪ וערבות של סבתא`;
+
+const CHEERS = [
+  'או בחינם, אם מנצחים. עשינו את החשבון, חינם יוצא יותר זול.',
+  'הדבורה מאמינה בך. היא גם מתנגשת בחלונות, אבל היא מאמינה.',
+  'הכרטיס החינם עדיין פה. הוא מנסה להיראות אדיש.',
+  'הפסד הוא בסך הכול פאנץ׳ שעוד לא הגיע.',
+  'גם לעגבנייה היה קשה. קמים, מנגבים וממשיכים.',
+  'דבורה חיה בערך שישה שבועות. יש זמן לעוד סיבוב.',
+  'הקהל עוד לא קם מהכיסאות. חלקו פשוט נרדם, אבל לא קם.'
+];
+
+const BOOSTS = [
+  { id: 'shield', icon: '🛡️', name: 'מגן דבש',   desc: 'הפגיעה הראשונה בניסיון הבא עלינו.' },
+  { id: 'sting',  icon: '⚡',  name: 'עוקץ נוסף', desc: 'שתי יריות במקום אחת בניסיון הבא.' },
+  { id: 'heart',  icon: '❤️',  name: 'לב נוסף',   desc: 'מתחילים את הניסיון הבא עם עוד לב.' }
+];
+
+const POP = {
+  real: ['חה!', 'חחח', 'קורע!', 'חה חה!', 'נשפך!'],
+  fake: ['מזויף!', 'לא מצחיק', 'חיוך ריק'],
+  bad:  { '😭': 'בכי!', '🍅': 'ספלאט!', '📱': 'הלו?!' }
+};
+
+/* ==========================================================
+   עזרים
+   ========================================================== */
+const $ = id => document.getElementById(id);
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// שמירה מקומית; לא נופלת גם אם הדפדפן חוסם אחסון
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* אין אחסון, ממשיכים */ } }
+};
+
+/* ==========================================================
+   צלילים (WebAudio): נוצרים רק אחרי הלחיצה הראשונה
+   ========================================================== */
+const Sound = {
+  ctx: null,
+  muted: store.get('hive_muted') === '1',
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+  },
+  tone(from, to, dur, { type = 'triangle', vol = .16, delay = 0 } = {}) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime + delay;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    o.connect(g).connect(this.ctx.destination);
+    o.start(t); o.stop(t + dur);
+  },
+  eat(n) { const f = 420 + n * 28; this.tone(f, f * 1.35, .09); this.tone(f * 1.2, f * 1.6, .11, { delay: .09 }); },
+  hit() { this.tone(240, 55, .32, { type: 'sawtooth', vol: .15 }); },
+  shield() { this.tone(300, 620, .2, { type: 'sine', vol: .2 }); },
+  fire() { this.tone(1300, 260, .16, { type: 'square', vol: .07 }); },
+  boom() { this.tone(170, 45, .25, { type: 'square', vol: .13 }); },
+  tick() { this.tone(880, 860, .06, { type: 'sine', vol: .12 }); },
+  hive() { [523, 659, 784].forEach((f, i) => this.tone(f, f, .16, { delay: i * .09 })); },
+  win() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, f, .22, { delay: i * .12, vol: .18 })); },
+  lose() { [392, 370, 349, 311].forEach((f, i) => this.tone(f, f * (i === 3 ? .8 : .97), i === 3 ? .7 : .24, { type: 'sawtooth', vol: .08, delay: i * .25 })); }
+};
+function renderMute() {
+  $('mute').textContent = Sound.muted ? '🔇' : '🔊';
+  $('mute').setAttribute('aria-pressed', Sound.muted);
+}
+$('mute').addEventListener('click', () => {
+  Sound.muted = !Sound.muted;
+  store.set('hive_muted', Sound.muted ? '1' : '0');
+  renderMute();
+  $('mute').blur(); // כדי שמקש רווח לא ישתיק במקום לירות
+});
+
+/* ==========================================================
+   ציורים: דבורה, כוורת, במה
+   ========================================================== */
+// דבורה; s הוא קנה מידה (1 = קוטר של בערך 44)
+function drawBee(c, x, y, s, t, { tilt = 0, mood = 'happy' } = {}) {
+  c.save();
+  c.translate(x, y); c.rotate(tilt); c.scale(s, s);
+  // כנפיים מתנפנפות
+  const flap = calm ? .8 : .55 + .45 * Math.abs(Math.sin(t * 26));
+  c.fillStyle = 'rgba(255,250,235,.78)';
+  for (const d of [-1, 1]) {
+    c.save(); c.scale(d, 1); c.translate(13, -9); c.rotate(-.5);
+    c.beginPath(); c.ellipse(11, 0, 15, 9.5 * flap, 0, 0, 7); c.fill(); c.restore();
+  }
+  // עוקץ
+  c.fillStyle = '#1b1204';
+  c.beginPath(); c.moveTo(-5, 18); c.lineTo(5, 18); c.lineTo(0, 28); c.fill();
+  // גוף עם פסים
+  c.save();
+  c.beginPath(); c.ellipse(0, 1, 18, 21, 0, 0, 7);
+  c.fillStyle = '#ffc52e'; c.fill(); c.clip();
+  c.fillStyle = '#1b1204';
+  c.fillRect(-20, 6, 40, 5); c.fillRect(-20, 15, 40, 5);
+  c.restore();
+  // מחושים
+  c.strokeStyle = '#ffc52e'; c.lineWidth = 2.2; c.lineCap = 'round';
+  for (const d of [-1, 1]) {
+    c.beginPath(); c.moveTo(d * 5, -18); c.quadraticCurveTo(d * 7, -26, d * 12, -27); c.stroke();
+    c.fillStyle = '#ffc52e'; c.beginPath(); c.arc(d * 12, -27, 2.6, 0, 7); c.fill();
+  }
+  // פנים
+  for (const d of [-1, 1]) {
+    c.fillStyle = '#1b1204'; c.beginPath(); c.arc(d * 6.5, -7, 3.6, 0, 7); c.fill();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(d * 6.5 + 1.2, -8.3, 1.3, 0, 7); c.fill();
+    c.fillStyle = 'rgba(255,90,69,.55)'; c.beginPath(); c.arc(d * 11.5, -1.5, 2.7, 0, 7); c.fill();
+  }
+  c.strokeStyle = '#1b1204'; c.lineWidth = 2;
+  c.beginPath();
+  if (mood === 'sad') c.arc(0, 3.5, 4, Math.PI * 1.15, Math.PI * 1.85);
+  else c.arc(0, -3, 4.5, Math.PI * .1, Math.PI * .9);
+  c.stroke();
+  c.restore();
+}
+
+// כוורת; (x, y) הוא מרכז הפתח שבתחתית
+function drawHive(c, x, y) {
+  c.save(); c.translate(x, y);
+  const bands = [[70, -104], [104, -80], [126, -56], [132, -32], [118, -8]];
+  bands.forEach(([w, by], i) => {
+    c.fillStyle = i % 2 ? '#e99a0c' : '#ffb915';
+    c.beginPath(); c.ellipse(0, by, w / 2, 15, 0, 0, 7); c.fill();
+    c.fillRect(-w / 2 + 5, by - 9, w - 10, 18);
+  });
+  // פתח מואר בקצוות
+  c.fillStyle = '#120d06'; c.strokeStyle = '#fff2d0'; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(-25, 8); c.lineTo(-25, -12); c.arc(0, -12, 25, Math.PI, 0); c.lineTo(25, 8); c.closePath();
+  c.fill(); c.stroke();
+  c.fillStyle = '#1b1204'; c.font = '900 19px Arial, sans-serif'; c.textAlign = 'center'; c.direction = 'ltr';
+  c.fillText('HIVE', 0, -57);
+  c.restore();
+}
+
+function drawBeam(c, x, top, bottom, lean, width, alpha) {
+  const g = c.createLinearGradient(0, top, 0, bottom);
+  g.addColorStop(0, `rgba(255,214,110,${alpha})`); g.addColorStop(1, 'rgba(255,214,110,0)');
+  c.fillStyle = g;
+  c.beginPath(); c.moveTo(x - 8, top); c.lineTo(x + 8, top);
+  c.lineTo(x + lean + width, bottom); c.lineTo(x + lean - width, bottom); c.fill();
+}
+
+// איור הבמה במסכי הפתיחה, הניצחון וההפסד: הדבורה מול המיקרופון
+function drawHero(cv, t) {
+  const r = cv.getBoundingClientRect();
+  if (!r.width) return;
+  const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const c = cv.getContext('2d'), mood = cv.dataset.mood, k = h / 200, cx = w / k / 2;
+  c.setTransform(k, 0, 0, k, 0, 0);
+  c.clearRect(0, 0, w / k, 200);
+  const sway = calm ? 0 : Math.sin(t * .8) * 14;
+  drawBeam(c, cx - 90, 0, 182, 90 + sway, 58, mood === 'sad' ? .25 : .5);
+  if (mood !== 'sad') drawBeam(c, cx + 90, 0, 182, -90 - sway, 58, .5);
+  // רצפת הבמה
+  c.fillStyle = '#3a2910'; c.beginPath(); c.ellipse(cx, 180, 118, 14, 0, 0, 7); c.fill();
+  c.fillStyle = 'rgba(255,214,110,.28)'; c.beginPath(); c.ellipse(cx, 178, 74, 8, 0, 0, 7); c.fill();
+  // הדבורה
+  const bob = calm ? 0 : Math.sin(t * 3) * 5;
+  const jump = mood === 'win' && !calm ? -Math.abs(Math.sin(t * 5)) * 18 : 0;
+  drawBee(c, cx + 14, (mood === 'sad' ? 118 : 96) + bob + jump, 1.85, t, { mood, tilt: mood === 'sad' ? .22 : Math.sin(t * 2) * .06 });
+  // מיקרופון על סטנד
+  c.strokeStyle = '#cdb88a'; c.lineWidth = 4; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(cx - 60, 176); c.lineTo(cx - 60, 104); c.lineTo(cx - 42, 92); c.stroke();
+  c.beginPath(); c.moveTo(cx - 76, 178); c.lineTo(cx - 44, 178); c.stroke();
+  c.save(); c.translate(cx - 38, 89); c.rotate(-.6);
+  c.fillStyle = '#fff2d0'; c.beginPath(); c.arc(4, 0, 9, 0, 7); c.fill();
+  c.fillStyle = '#6b5019'; c.fillRect(-14, -4.5, 12, 9); c.restore();
+}
+
+/* ==========================================================
+   מצב המשחק
+   ========================================================== */
+const cv = $('cv'), ctx = cv.getContext('2d');
+const W = 400;              // רוחב לוגי קבוע; הגובה H משתנה לפי המסך
+let H = 640, scale = 1, sprites = {}, hexTile = null;
+
+const G = { state: 'start', losses: 0, lossesTotal: 0, boost: null };
+// מצבים: start, countdown, play, land, ending, over
+
+function newGame() {
+  const b = G.boost;
+  Object.assign(G, {
+    state: 'countdown', resume: 'play', count: 3.2, lastCount: 0,
+    time: 0, eaten: 0, items: [], bag: [], parts: [], pops: [], shots: [],
+    hearts: CONFIG.HEARTS + (b?.id === 'heart' ? 1 : 0),
+    maxHearts: CONFIG.HEARTS + (b?.id === 'heart' ? 1 : 0),
+    stings: CONFIG.STINGS + (b?.id === 'sting' ? 1 : 0),
+    shield: b?.id === 'shield',
+    banner: b ? `${b.icon} בוסט: ${b.name}` : '',
+    bee: { x: W / 2, y: 0, vx: 0 }, target: { x: W / 2, y: 0 },
+    spawnIn: .2, lastX: W / 2, safe: 0, stun: 0, shake: 0, flash: 0, scroll: 0, clock: 0,
+    hive: null, end: 0, won: false, reason: ''
+  });
+  G.boost = null;
+  keys.clear(); drag = null;
+  show('game');
+  resize();
+  G.bee.y = G.target.y = H * .8;
+  $('hint').textContent = matchMedia('(hover: hover)').matches
+    ? 'הדבורה עוקבת אחרי העכבר. קליק או רווח יורים.'
+    : 'גוררים בכל מקום על המסך והדבורה זזה.';
+  hud();
+}
+
+/* ---------- יצירת אימוג'ים ---------- */
+// שק מעורבב: מבטיח שתמיד יגיעו מספיק צחוקים אמיתיים, אז תמיד אפשר לנצח
+function nextKind() {
+  if (G.state === 'land') return Math.random() < .5 ? 'fake' : 'bad';
+  if (!G.bag.length) {
+    G.bag = progress() < .35 ? [...CONFIG.MIX_START] : [...CONFIG.MIX_END];
+    for (let i = G.bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [G.bag[i], G.bag[j]] = [G.bag[j], G.bag[i]];
+    }
+  }
+  return G.bag.pop();
+}
+
+// התקדמות 0..1: משלבת צחוקים שנאכלו וזמן שעבר
+const progress = () => clamp(.6 * G.eaten / CONFIG.LAUGHS_TO_WIN + .4 * G.time / CONFIG.GAME_SECONDS, 0, 1);
+
+function spawn() {
+  const kind = nextKind(), p = progress();
+  let sprite, char;
+  if (kind === 'real') { char = pick(CONFIG.REAL_LAUGHS); sprite = char; }
+  else if (kind === 'bad') { char = pick(CONFIG.OBSTACLES); sprite = char; }
+  else {
+    // שלושה סוגי זיוף: פרצוף מאולץ, צחוק הפוך, צחוק עם סימן שאלה
+    const r = Math.random();
+    if (r < .42) sprite = pick(CONFIG.FAKE_FACES);
+    else if (r < .7) sprite = pick(['😂', '😆']) + '^';
+    else sprite = pick(CONFIG.REAL_LAUGHS) + '?';
+    char = sprite;
+  }
+  let x0; // לא נופלים פעמיים באותו מקום
+  do { x0 = rand(32, W - 32); } while (Math.abs(x0 - G.lastX) < 75);
+  G.lastX = x0;
+  // ככל שמתקדמים, יותר מכשולים מכוונים אל הדבורה
+  const aimed = kind === 'bad' && Math.random() < .2 + p * .35;
+  const x1 = aimed ? G.bee.x : clamp(x0 + rand(-120, 120) * (.3 + p), 32, W - 32);
+  G.items.push({
+    kind, char, sprite, x0, x1, x: x0, y: -30, age: rand(0, 6),
+    sway: Math.random() < .35 ? rand(14, 30) : 0,
+    speed: (H + 60) / lerp(...CONFIG.FALL_TIME, p) * rand(.88, 1.15)
+  });
+}
+
+/* ---------- אירועי משחק ---------- */
+function burst(x, y, color, n) {
+  for (let i = 0; i < (calm ? n / 3 : n); i++) {
+    const a = rand(0, 6.28), v = rand(50, 230);
+    G.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rand(.35, .75), color, r: rand(2, 5) });
+  }
+}
+const pop = (x, y, text, color) => G.pops.push({ x: clamp(x, 50, W - 50), y, text, color, life: .9 });
+
+function hurt(item) {
+  if (G.shield) {
+    G.shield = false; G.safe = 1;
+    pop(G.bee.x, G.bee.y - 34, 'המגן ספג!', '#ffb915');
+    burst(G.bee.x, G.bee.y, '#ffb915', 22); Sound.shield();
+  } else {
+    G.hearts--; G.safe = 1.1;
+    G.shake = calm ? 0 : .3; G.flash = .25;
+    pop(G.bee.x, G.bee.y - 34, item.kind === 'fake' ? pick(POP.fake) : POP.bad[item.char] || 'איי!', '#ff5a45');
+    burst(G.bee.x, G.bee.y, '#ff5a45', 16); Sound.hit();
+    if (navigator.vibrate) navigator.vibrate(70);
+    if (G.hearts <= 0) finish(false, 'hearts');
+  }
+}
+
+function eat(item) {
+  G.eaten++;
+  pop(item.x, item.y - 18, pick(POP.real), '#ffd66e');
+  burst(item.x, item.y, '#ffd66e', 9);
+  Sound.eat(G.eaten);
+  if (G.eaten >= CONFIG.LAUGHS_TO_WIN) {
+    G.state = 'land';
+    G.items = G.items.filter(i => i.kind !== 'real');
+    G.hive = { x: W / 2, y: -20, age: 0 };
+    G.banner = 'הביתה, לכוורת!'; G.bannerLife = 1.8;
+    $('hint').textContent = 'עולים למעלה ופוגעים בדיוק בפתח.';
+    Sound.hive();
+  }
+}
+
+function fire() {
+  if ((G.state !== 'play' && G.state !== 'land') || G.stings <= 0) return;
+  G.stings--;
+  G.shots.push({ x: G.bee.x, y: G.bee.y - 26 });
+  Sound.fire();
+}
+
+function finish(won, reason) {
+  G.state = 'ending'; G.won = won; G.reason = reason; G.end = won ? 1.1 : .9;
+  if (won) {
+    Sound.win();
+    for (const col of ['#ffb915', '#fff2d0', '#ff5a45']) burst(G.hive.x, G.hive.y, col, 28);
+  } else Sound.lose();
+}
+
+/* ---------- עדכון פריים (dt בשניות) ---------- */
+function update(dt) {
+  G.clock += dt;
+  for (const p of G.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; p.life -= dt; }
+  for (const p of G.pops) { p.y -= 46 * dt; p.life -= dt; }
+  G.parts = G.parts.filter(p => p.life > 0);
+  G.pops = G.pops.filter(p => p.life > 0);
+  G.shake = Math.max(0, G.shake - dt); G.flash = Math.max(0, G.flash - dt);
+
+  if (G.state === 'countdown') {
+    G.count -= dt;
+    const n = Math.ceil(G.count);
+    if (n !== G.lastCount && n > 0 && n <= 3) { G.lastCount = n; Sound.tick(); }
+    if (G.count <= 0) { G.state = G.resume; if (G.state === 'play') G.banner = ''; }
+    return;
+  }
+  if (G.state === 'ending') {
+    G.end -= dt;
+    if (G.won) { // הדבורה נשאבת לתוך הפתח
+      G.bee.x = lerp(G.bee.x, G.hive.x, .2); G.bee.y = lerp(G.bee.y, G.hive.y - 8, .2);
+    }
+    if (G.end <= 0) { G.state = 'over'; G.won ? showWin() : showLose(); }
+    return;
+  }
+  if (G.state !== 'play' && G.state !== 'land') return;
+
+  // שעון
+  const before = Math.ceil(CONFIG.GAME_SECONDS - G.time);
+  G.time += dt;
+  const left = CONFIG.GAME_SECONDS - G.time;
+  if (left <= 0) { hud(); return finish(false, 'time'); }
+  if (Math.ceil(left) !== before && left <= 5) Sound.tick();
+  G.scroll += dt * lerp(60, 190, progress());
+  G.safe = Math.max(0, G.safe - dt);
+  G.stun = Math.max(0, G.stun - dt);
+  if (G.bannerLife) { G.bannerLife = Math.max(0, G.bannerLife - dt); if (!G.bannerLife) G.banner = ''; }
+
+  // תנועת הדבורה אל היעד
+  const bee = G.bee, tg = G.target, step = 430 * dt;
+  if (keys.size) {
+    tg.x = bee.x + ((keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0)) * step * 4;
+    tg.y = bee.y + ((keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0)) * step * 4;
+  }
+  tg.x = clamp(tg.x, 22, W - 22);
+  tg.y = clamp(tg.y, G.state === 'land' ? 30 : H * .3, H - 32);
+  const ox = bee.x;
+  if (!G.stun) {
+    const f = 1 - Math.exp(-dt * 20), max = (keys.size ? 430 : 1000) * dt;
+    let dx = (tg.x - bee.x) * (keys.size ? 1 : f), dy = (tg.y - bee.y) * (keys.size ? 1 : f);
+    const d = Math.hypot(dx, dy);
+    if (d > max) { dx *= max / d; dy *= max / d; }
+    bee.x += dx; bee.y += dy;
+  } else { // נהדפה מהכוורת
+    bee.y = Math.min(H - 32, bee.y + 420 * dt);
+    tg.x = bee.x; tg.y = bee.y;
+  }
+  bee.vx = lerp(bee.vx, (bee.x - ox) / dt, .2);
+
+  // יצירה: בזמן הנחיתה קצת פחות צפוף
+  G.spawnIn -= dt;
+  if (G.spawnIn <= 0) {
+    spawn();
+    G.spawnIn = lerp(...CONFIG.SPAWN_EVERY, progress()) * rand(.75, 1.25) * (G.state === 'land' ? 1.7 : 1);
+  }
+
+  // עוקצים
+  for (const s of G.shots) {
+    s.y -= 900 * dt;
+    const hit = G.items.find(i => i.kind !== 'real' && !i.gone && Math.abs(i.x - s.x) < 28 && Math.abs(i.y - s.y) < 30);
+    if (hit) { hit.gone = s.gone = true; burst(hit.x, hit.y, '#fff2d0', 22); pop(hit.x, hit.y, 'בום!', '#fff2d0'); Sound.boom(); }
+  }
+  G.shots = G.shots.filter(s => !s.gone && s.y > -30);
+
+  // אימוג'ים והתנגשויות
+  for (const i of G.items) {
+    if (i.gone) continue;
+    i.age += dt; i.y += i.speed * dt;
+    i.x = clamp(lerp(i.x0, i.x1, clamp(i.y / (H * .75), 0, 1.2)) + Math.sin(i.age * 3.2) * i.sway, 24, W - 24);
+    const d = Math.hypot(i.x - bee.x, i.y - bee.y);
+    if (i.kind === 'real') { if (d < 42 && G.state === 'play') { i.gone = true; eat(i); } }
+    else if (d < 32 && !G.safe) { i.gone = true; hurt(i); if (G.state === 'ending') break; }
+  }
+  G.items = G.items.filter(i => !i.gone && i.y < H + 40);
+
+  // הכוורת והנחיתה
+  if (G.state === 'land') {
+    const h = G.hive;
+    h.age += dt;
+    h.y = lerp(-20, 128, 1 - Math.pow(1 - clamp(h.age / 1.1, 0, 1), 3));
+    const a = h.age * CONFIG.HIVE_SPEED;
+    h.x = W / 2 + Math.sin(a) * 100 + Math.sin(a * 2.3) * 26;
+    const dx = Math.abs(bee.x - h.x);
+    if (h.age > 1.1 && !G.stun && bee.y < h.y + 24 && dx < 80) {
+      if (dx <= CONFIG.LANDING_TOLERANCE) finish(true, '');
+      else { // פספוס: הדבורה נהדפת למטה ומפסידה זמן
+        G.stun = .45; bee.y = h.y + 26; drag = null;
+        pop(bee.x, bee.y + 26, 'פספסת את הדלת!', '#ff5a45'); Sound.boom();
+        if (!calm) G.shake = .15;
+      }
+    }
+  }
+  hud();
+}
+
+/* ==========================================================
+   ציור המשחק
+   ========================================================== */
+function resize() {
+  const r = $('field').getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const dpr = Math.min(devicePixelRatio || 1, 2), oldH = H;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  scale = cv.width / W; H = cv.height / scale;
+  if (G.bee) { // סיבוב מסך באמצע משחק: שומרים על מיקום יחסי
+    const k = H / oldH;
+    [G.bee, G.target, ...G.items].forEach(o => { o.y *= k; });
+  }
+  sprites = {};
+  // אריח חלת דבש לרקע
+  const R = 34, tw = R * Math.sqrt(3), th = R * 3;
+  hexTile = document.createElement('canvas');
+  hexTile.width = Math.round(tw * scale); hexTile.height = Math.round(th * scale);
+  const c = hexTile.getContext('2d');
+  c.scale(hexTile.width / tw, hexTile.height / th);
+  c.strokeStyle = 'rgba(255,185,21,.11)'; c.lineWidth = 2;
+  for (const [x, y] of [[tw / 2, R], [0, R * 2.5], [tw, R * 2.5], [0, -R * .5], [tw, -R * .5]]) {
+    c.beginPath();
+    for (let k = 0; k < 6; k++) c.lineTo(x + R * Math.sin(k * Math.PI / 3), y - R * Math.cos(k * Math.PI / 3));
+    c.closePath(); c.stroke();
+  }
+  hexTile.tw = tw; hexTile.th = th;
+}
+
+// כל אימוג'י מצויר פעם אחת לתמונה בזיכרון, כדי שהמשחק ירוץ חלק
+function sprite(key) {
+  if (sprites[key]) return sprites[key];
+  const S = 60, c = document.createElement('canvas');
+  c.width = c.height = Math.ceil(S * scale);
+  const g = c.getContext('2d');
+  g.scale(scale, scale); g.translate(S / 2, S / 2);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const flipped = key.endsWith('^'), doubt = key.endsWith('?');
+  g.save();
+  if (flipped) g.rotate(Math.PI);
+  g.font = '40px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+  g.fillStyle = '#fff';
+  g.fillText(flipped || doubt ? key.slice(0, -1) : key, 0, 2);
+  g.restore();
+  if (doubt) {
+    g.font = '900 25px Arial, sans-serif'; g.lineWidth = 6; g.lineJoin = 'round';
+    g.strokeStyle = '#120d06'; g.fillStyle = '#fff';
+    g.strokeText('?', 18, -15); g.fillText('?', 18, -15);
+  }
+  return (sprites[key] = c);
+}
+
+function label(text, x, y, size, color) {
+  ctx.font = `900 ${size}px Rubik, Heebo, "Arial Hebrew", "Noto Sans Hebrew", Arial, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.direction = 'rtl';
+  ctx.lineWidth = size / 5; ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#120d06'; ctx.strokeText(text, x, y);
+  ctx.fillStyle = color; ctx.fillText(text, x, y);
+}
+
+function draw() {
+  const t = G.clock;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.fillStyle = '#1a1308'; ctx.fillRect(0, 0, W, H);
+  if (G.shake) ctx.translate(rand(-6, 6), rand(-6, 6));
+
+  // רקע נע: חלת דבש וזרקורים
+  const { tw, th } = hexTile, off = G.scroll % th;
+  for (let y = off - th; y < H; y += th) for (let x = 0; x < W; x += tw) ctx.drawImage(hexTile, x, y, tw, th);
+  const sw = calm ? 0 : Math.sin(t * .7) * 70;
+  drawBeam(ctx, 60, 0, H, 120 + sw, 110, .22);
+  drawBeam(ctx, W - 60, 0, H, -120 - sw, 110, .22);
+
+  if (G.hive) drawHive(ctx, G.hive.x, G.hive.y);
+
+  for (const i of G.items) {
+    ctx.save(); ctx.translate(i.x, i.y);
+    ctx.rotate(Math.sin(i.age * 4) * .13);
+    ctx.drawImage(sprite(i.sprite), -30, -30, 60, 60);
+    ctx.restore();
+  }
+  for (const s of G.shots) {
+    ctx.fillStyle = '#fff2d0';
+    ctx.beginPath(); ctx.moveTo(s.x, s.y - 16); ctx.lineTo(s.x + 5, s.y + 10); ctx.lineTo(s.x - 5, s.y + 10); ctx.fill();
+  }
+
+  // הדבורה (מהבהבת כשהיא מוגנת אחרי פגיעה)
+  const b = G.bee, entering = G.state === 'ending' && G.won;
+  if (!(G.safe && Math.floor(t * 14) % 2 && !calm)) {
+    drawBee(ctx, b.x, b.y, entering ? clamp(G.end, .05, 1) : 1, t, { tilt: clamp(b.vx / 1100, -.45, .45), mood: G.state === 'ending' && !G.won ? 'sad' : 'happy' });
+  }
+  if (G.shield) {
+    ctx.strokeStyle = '#ffb915'; ctx.fillStyle = 'rgba(255,185,21,.16)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(b.x, b.y, 35, 0, 7); ctx.fill(); ctx.stroke();
+  }
+
+  for (const p of G.parts) {
+    ctx.globalAlpha = clamp(p.life * 2.5, 0, 1); ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+  }
+  for (const p of G.pops) { ctx.globalAlpha = clamp(p.life * 2.5, 0, 1); label(p.text, p.x, p.y, 23, p.color); }
+  ctx.globalAlpha = 1;
+
+  if (G.flash) { ctx.fillStyle = `rgba(255,60,40,${G.flash})`; ctx.fillRect(-10, -10, W + 20, H + 20); }
+  if (G.state === 'countdown') {
+    label(String(clamp(Math.ceil(G.count), 1, 3)), W / 2, H * .42, 120, '#ffb915');
+    if (G.banner) label(G.banner, W / 2, H * .22, 30, '#fff2d0');
+  } else if (G.banner) label(G.banner, W / 2, H * .42, 40, '#ffb915');
+}
+
+/* ---------- שורת המצב: מתעדכנת רק כשמשהו השתנה ---------- */
+const shown = {};
+function put(id, html) { if (shown[id] !== html) { shown[id] = html; $(id).innerHTML = html; } }
+function hud() {
+  const left = Math.max(0, Math.ceil(CONFIG.GAME_SECONDS - G.time));
+  put('hudLaughs', `😂 <bdi>${G.eaten}/${CONFIG.LAUGHS_TO_WIN}</bdi>`);
+  put('hudHearts', '❤️'.repeat(Math.max(0, G.hearts)) + '🖤'.repeat(G.maxHearts - Math.max(0, G.hearts)) + (G.shield ? '🛡️' : ''));
+  put('hudTime', `⏱ <bdi>${left}</bdi>`);
+  $('hudTime').classList.toggle('low', left <= 10);
+  put('fire', G.stings > 0 ? (G.stings > 1 ? `עוקץ ×${G.stings}` : 'עוקץ!') : 'נגמר העוקץ');
+  $('fire').classList.toggle('empty', G.stings <= 0);
+}
+
+/* ==========================================================
+   שליטה: מגע, עכבר ומקלדת
+   ========================================================== */
+const keys = new Set();
+let drag = null;
+const active = () => ['countdown', 'play', 'land'].includes(G.state);
+const toField = e => {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+};
+
+$('game').addEventListener('pointerdown', e => {
+  if (!active() || e.target === $('fire')) return;
+  if (e.pointerType === 'mouse') { fire(); return; }
+  if (!drag) drag = { id: e.pointerId, from: toField(e), tx: G.target.x, ty: G.target.y };
+});
+// במגע הגרירה יחסית: האצבע לא מסתירה את הדבורה. בעכבר הדבורה עוקבת אחרי הסמן.
+window.addEventListener('pointermove', e => {
+  if (!active()) return;
+  const p = toField(e);
+  if (e.pointerType === 'mouse') {
+    if (e.target !== $('fire') && e.target !== $('mute')) { G.target.x = p.x; G.target.y = p.y; }
+    return;
+  }
+  // אחרי הדיפה מהכוורת ממשיכים מאותה אצבע בלי להרים אותה
+  if (!drag && !G.stun && e.target !== $('fire') && e.target !== $('mute')) drag = { id: e.pointerId, from: p, tx: G.bee.x, ty: G.bee.y };
+  if (drag && drag.id === e.pointerId) {
+    G.target.x = drag.tx + (p.x - drag.from.x) * 1.25;
+    G.target.y = drag.ty + (p.y - drag.from.y) * 1.25;
+    // בקצה המסך מאפסים את נקודת הייחוס, כדי שהחזרה תהיה מיידית
+    const cx = clamp(G.target.x, 22, W - 22), cy = clamp(G.target.y, G.state === 'land' ? 30 : H * .3, H - 32);
+    if (cx !== G.target.x) { drag.tx = G.target.x = cx; drag.from.x = p.x; }
+    if (cy !== G.target.y) { drag.ty = G.target.y = cy; drag.from.y = p.y; }
+  }
+});
+for (const ev of ['pointerup', 'pointercancel']) {
+  window.addEventListener(ev, e => { if (drag && drag.id === e.pointerId) drag = null; });
+}
+$('fire').addEventListener('pointerdown', e => { e.preventDefault(); fire(); });
+$('game').addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+$('game').addEventListener('contextmenu', e => e.preventDefault());
+
+window.addEventListener('keydown', e => {
+  if (!active()) return;
+  if (e.key.startsWith('Arrow')) { keys.add(e.key); e.preventDefault(); }
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) fire(); }
+});
+window.addEventListener('keyup', e => {
+  if (keys.delete(e.key) && !keys.size && G.bee) { G.target.x = G.bee.x; G.target.y = G.bee.y; }
+});
+window.addEventListener('blur', () => keys.clear());
+
+// יצאו מהלשונית: עוצרים, וכשחוזרים יש ספירה לאחור
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && (G.state === 'play' || G.state === 'land')) {
+    G.resume = G.state; G.state = 'countdown'; G.count = 3; G.lastCount = 0; drag = null; keys.clear();
+  }
+});
+
+/* ==========================================================
+   מסכים
+   ========================================================== */
+let screenAt = 0;
+function show(id) {
+  for (const s of ['screenStart', 'game', 'screenWin', 'screenLose']) $(s).hidden = s !== id;
+  screenAt = performance.now();
+  const head = $(id).querySelector('h1, h2');
+  if (head) { $(id).scrollTop = 0; head.focus({ preventScroll: true }); }
+}
+
+function showStart() {
+  const best = parseFloat(store.get('hive_best')), last = store.get('hive_ticket');
+  const bits = [];
+  if (best) bits.push(`השיא שלך: ${best.toFixed(1)} שניות`);
+  if (last) bits.push(`הכרטיס האחרון שלך: <bdi dir="ltr">${last.replace(/[^\w-]/g, '')}</bdi>`);
+  $('bestLine').innerHTML = bits.join('<br>');
+  $('bestLine').hidden = !bits.length;
+  show('screenStart');
+}
+
+// מספר כרטיס: ארבע ספרות ושתי אותיות, למשל HIVE-4821-KD
+function makeTicket() {
+  const r = new Uint32Array(3); crypto.getRandomValues(r);
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  return `${CONFIG.TICKET_PREFIX}-${1000 + r[0] % 9000}-${abc[r[1] % 24]}${abc[r[2] % 24]}`;
+}
+
+function showWin() {
+  G.losses = 0;
+  const id = makeTicket(), best = parseFloat(store.get('hive_best'));
+  const record = !best || G.time < best;
+  if (record) store.set('hive_best', G.time.toFixed(2));
+  store.set('hive_ticket', id);
+  $('ticketNum').textContent = id;
+  $('ticketDate').textContent = 'הונפק: ' + new Date().toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' });
+  $('winTime').textContent = `סיימת תוך ${G.time.toFixed(1)} שניות. ` + (record ? 'זה שיא אישי חדש!' : `השיא שלך: ${best.toFixed(1)}.`);
+  show('screenWin');
+}
+
+function showLose() {
+  G.losses++; G.lossesTotal++;
+  const n = G.losses, missing = CONFIG.LAUGHS_TO_WIN - G.eaten;
+  $('loseTitle').textContent =
+    missing <= 0 ? 'הכוורת הייתה ממש שם!'
+    : missing === 1 ? 'חסר היה רק צחוק אחד!'
+    : missing <= 4 ? `חסרו רק ${missing} צחוקים!`
+    : G.reason === 'time' ? 'נגמר הזמן, הקהל הלך הביתה' : 'נגמרו הלבבות';
+  $('losePrice').textContent = priceFor(n);
+  $('loseCheer').textContent = CHEERS[(G.lossesTotal - 1) % CHEERS.length];
+  G.boost = BOOSTS[(G.lossesTotal - 1) % BOOSTS.length];
+  $('boostIcon').textContent = G.boost.icon;
+  $('boostName').textContent = `קיבלת בוסט: ${G.boost.name}`;
+  $('boostDesc').textContent = G.boost.desc;
+  $('loseInvite').hidden = n < CONFIG.INVITE_AFTER_LOSSES;
+  show('screenLose');
+}
+
+function start() {
+  if (performance.now() - screenAt < 350) return; // מונע לחיצה בטעות מיד כשהמסך עולה
+  Sound.unlock();
+  newGame();
+}
+for (const id of ['btnStart', 'btnRetry', 'btnAgainWin']) $(id).addEventListener('click', start);
+
+/* ==========================================================
+   קישור הכרטיסים: אף פעם לא כפתור שלא עושה כלום
+   ========================================================== */
+const inFrame = (() => { try { return window.self !== window.top; } catch { return true; } })();
+function openLinkBox() {
+  const d = $('linkBox');
+  $('btnCopy').textContent = 'העתקת הקישור';
+  if (d.open) return;
+  if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+}
+for (const a of document.querySelectorAll('.js-tickets')) {
+  a.href = CONFIG.TICKETS_URL;
+  a.addEventListener('click', e => {
+    e.preventDefault();
+    let w = null;
+    try { w = window.open(CONFIG.TICKETS_URL, '_blank'); if (w) w.opener = null; } catch { /* נחסם */ }
+    if (!w || inFrame) openLinkBox(); // נחסם, או שאי אפשר לדעת בוודאות
+  });
+}
+$('linkText').href = CONFIG.TICKETS_URL;
+$('linkText').textContent = CONFIG.TICKETS_URL;
+$('btnCloseLink').addEventListener('click', () => { const d = $('linkBox'); d.close ? d.close() : d.removeAttribute('open'); });
+$('btnCopy').addEventListener('click', async () => {
+  let ok = false;
+  try { await navigator.clipboard.writeText(CONFIG.TICKETS_URL); ok = true; } catch { /* ננסה בדרך הישנה */ }
+  const sel = getSelection(), range = document.createRange();
+  range.selectNodeContents($('linkText')); sel.removeAllRanges(); sel.addRange(range);
+  if (!ok) { try { ok = document.execCommand('copy'); } catch { /* נשאר מסומן */ } }
+  $('btnCopy').textContent = ok ? 'הועתק!' : 'הקישור מסומן, אפשר להעתיק ידנית';
+});
+
+/* ==========================================================
+   לולאה ראשית
+   ========================================================== */
+const heroes = [...document.querySelectorAll('.hero')];
+let last = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .04); last = now;
+  if (!$('game').hidden && G.bee && dt > 0) {
+    update(dt);
+    if (!$('game').hidden) draw();
+  } else {
+    for (const h of heroes) if (h.offsetParent) drawHero(h, now / 1000);
+  }
+  requestAnimationFrame(frame);
+}
+window.addEventListener('resize', () => { if (!$('game').hidden) resize(); });
+
+document.querySelectorAll('[data-cfg=laughs]').forEach(e => { e.textContent = CONFIG.LAUGHS_TO_WIN; });
+document.querySelectorAll('[data-cfg=seconds]').forEach(e => { e.textContent = CONFIG.GAME_SECONDS; });
+renderMute();
+showStart();
+screenAt = -1000;
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
