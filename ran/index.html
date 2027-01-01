@@ -28,6 +28,7 @@
   .msg.bad { color: var(--red); } .msg.ok { color: var(--green); }
   #panel { display: grid; gap: 22px; }
   input.he { direction: rtl; text-align: right; } input[readonly] { border-color: var(--line); color: var(--muted); }
+  .second { background: none; box-shadow: none; border: 2px solid var(--honey); color: var(--honey); }
   .link { justify-self: center; min-height: 44px; padding: 8px 16px; background: none; box-shadow: none; color: var(--muted); font-weight: 500; font-size: 1rem; text-decoration: underline; text-underline-offset: 3px; }
 </style>
 </head>
@@ -42,11 +43,12 @@
     <input id="pass" name="password" type="password" autocomplete="current-password">
     <button id="loginBtn" type="submit">כניסה</button>
     <p id="loginMsg" class="msg" role="status"></p>
-    <p class="muted">פעם ראשונה כאן? נכנסים דרך הקישור האישי שקיבלת מעידו, ושם בוחרים סיסמה. הסיסמה נשכחה? גם זה דרך עידו.</p>
+    <button id="first" class="second" type="button">כניסה ראשונה</button>
+    <p class="muted">הסיסמה נשכחה? עידו יכול לאפס אותה.</p>
   </form>
 
   <form id="setForm" hidden novalidate>
-    <p>בוחרים סיסמה פעם אחת, ומכאן והלאה נכנסים איתה מהכפתור ״ניהול האתר״ שבתחתית המשחק.</p>
+    <p>בוחרים סיסמה פעם אחת, ומעכשיו נכנסים איתה.</p>
     <label for="setUser">שם</label>
     <input id="setUser" class="he" name="username" autocomplete="username" value="רן" readonly>
     <label for="new1">סיסמה חדשה</label>
@@ -56,6 +58,7 @@
     <input id="new2" type="password" autocomplete="new-password">
     <button id="setBtn" type="submit">לשמור ולהיכנס</button>
     <p id="setMsg" class="msg" role="status"></p>
+    <button id="back" class="link" type="button">כבר יש לי סיסמה</button>
   </form>
 
   <div id="panel" hidden>
@@ -84,8 +87,6 @@ const DEFAULT_URL = 'https://www.go-out.co/event/1798355565094?ref=a3af91i19g'; 
 const VALID = /^https:\/\/(www\.)?go-out\.co\/[A-Za-z0-9\/_?=&%.~+:,#-]+$/;
 const $ = id => document.getElementById(id);
 
-// המפתח החד-פעמי מגיע בסוף הקישור האישי (אחרי #), ולכן לא נשלח לשרת האתר. הוא משמש רק לבחירת סיסמה
-const key = location.hash.slice(1);
 // הכניסה נשמרת רק עד שסוגרים את הלשונית
 const session = {
   get() { try { return sessionStorage.getItem('hive_admin') || ''; } catch { return ''; } },
@@ -161,17 +162,18 @@ $('setForm').addEventListener('submit', async e => {
   try {
     token = await toToken(a);
     const hash = hex(await crypto.subtle.digest('SHA-256', bytes(token)));
-    const res = await call(':commit', { writes: [write('hive_admin/ran', { key: { stringValue: key } }), write('hive_admin/pass', { hash: { stringValue: hash } })] });
-    if (res.status === 403) { // כבר נבחרה סיסמה, או שהקישור לא נכון
-      token = ''; view('loginForm'); say('loginMsg', 'הקישור האישי כבר נוצל או לא תקין. נכנסים עם הסיסמה שנבחרה.', 'bad'); return;
+    const res = await call(':commit', { writes: [write('hive_admin/owner', { hash: { stringValue: hash } })] });
+    if (res.status === 403) { // כבר נבחרה סיסמה
+      token = ''; view('loginForm'); say('loginMsg', 'כבר נבחרה סיסמה לאתר. נכנסים איתה, ואם היא לא ידועה פונים לעידו.', 'bad'); return;
     }
     if (!res.ok) throw new Error('set ' + res.status);
-    history.replaceState(null, '', location.pathname); // המפתח כבר לא נחוץ בכתובת
     await openPanel(); $('new1').value = $('new2').value = '';
     say('msg', 'הסיסמה נשמרה. בפעם הבאה נכנסים איתה מ״ניהול האתר״.', 'ok');
   } catch { say('setMsg', OFFLINE, 'bad'); }
   finally { $('setBtn').disabled = false; }
 });
+$('first').addEventListener('click', () => { say('setMsg', ''); view('setForm'); $('new1').focus(); });
+$('back').addEventListener('click', () => { say('loginMsg', ''); view('loginForm'); $('user').focus(); });
 $('logout').addEventListener('click', () => { token = ''; session.set(''); say('msg', ''); view('loginForm'); });
 
 $('form').addEventListener('submit', async e => {
@@ -198,7 +200,7 @@ $('form').addEventListener('submit', async e => {
     try { if (await login()) { await openPanel(); return; } } catch { /* נכנסים מחדש */ }
     token = ''; session.set('');
   }
-  view(key ? 'setForm' : 'loginForm');
+  view('loginForm');
 })();
 })();
 </script>

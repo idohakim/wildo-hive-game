@@ -39,29 +39,21 @@ service cloud.firestore {
       allow create: if id.matches('^HIVE-[0-9]{4}-[A-Z]{2}-[a-z0-9]{10}$') && hiveValid(request.resource.data)
         && request.resource.data.keys().hasOnly(['name', 'time', 'hits', 'at']);
     }
-    // ניהול האתר של רן. הקישור האישי משמש רק לבחירת סיסמה בפעם הראשונה; אחר כך נכנסים רק עם הסיסמה.
-    // כאן שמור רק גיבוב של המפתח שבקישור. אף אחד לא יכול לקרוא את hive_admin.
+    // ניהול האתר של רן: בכניסה הראשונה נבחרת סיסמה, ומאז רק איתה מעדכנים. אף אחד לא יכול לקרוא את hive_admin.
     // בדיקת הזמן (at == request.time) מונעת שימוש בהוכחה ישנה ששמורה במסד.
-    // לאיפוס סיסמה: מוחקים בקונסולה את המסמך hive_admin/pass, והקישור האישי עובד שוב פעם אחת.
-    function ranKey(d) {
-      return d.keys().hasOnly(['key', 'at']) && d.key is string && d.at == request.time
-        && hashing.sha256(d.key).toHexString().lower() == 'c95c0a6390050f681b9c067dc13c71a296c8ec73b9053309d3c1d209b4911114';
-    }
+    // לאיפוס סיסמה: מוחקים בקונסולה את המסמך hive_admin/owner, ואז "כניסה ראשונה" נפתחת שוב.
     function ranPass(d) {
       return d.keys().hasOnly(['token', 'at']) && d.token is string && d.at == request.time
-        && hashing.sha256(d.token).toHexString().lower() == get(/databases/$(database)/documents/hive_admin/pass).data.hash;
+        && hashing.sha256(d.token).toHexString().lower() == get(/databases/$(database)/documents/hive_admin/owner).data.hash;
     }
     function passValid(d) {
       return d.keys().hasOnly(['hash', 'at']) && d.hash is string && d.hash.matches('^[0-9a-f]{64}$') && d.at == request.time;
     }
-    match /hive_admin/ran {
-      allow create, update: if ranKey(request.resource.data);
-    }
     match /hive_admin/login {
       allow create, update: if ranPass(request.resource.data);
     }
-    match /hive_admin/pass {
-      allow create: if passValid(request.resource.data) && ranKey(getAfter(/databases/$(database)/documents/hive_admin/ran).data);
+    match /hive_admin/owner {
+      allow create: if passValid(request.resource.data);
     }
     match /hive_config/tickets {
       allow get: if true;
