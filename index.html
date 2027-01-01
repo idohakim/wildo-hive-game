@@ -17,7 +17,7 @@ const CONFIG = {
   GAME_SECONDS: 60,         // כמה שניות יש למשחק
   HEARTS: 3,                // כמה לבבות יש בהתחלה
   STINGS: 1,                // כמה עוקצים יש בהתחלה
-  TICKETS_URL: 'https://www.go-out.co/event/1798355565094?ref=a3af91i19g', // קישור ברירת מחדל. רן מעדכן את הקישור השבועי בעמוד /ran/
+  TICKETS_URL: 'https://www.go-out.co/event/1798355565094?ref=a3af91i19g', // קישור ברירת מחדל. רן מעדכן את הקישור השבועי מ״ניהול האתר״
   TICKET_PRICE: '25 ש״ח',    // מחיר כרטיס, מופיע בכפתורי הרכישה
   EVENT_TEXT: 'יום רביעי, פתיחת דלתות 20:30, Hive, רוטשילד 33 תל אביב', // מתי ואיפה
   // לוח הזמנים לפי שעון ישראל. ימים: 0 = ראשון, 3 = רביעי, 4 = חמישי
@@ -196,6 +196,7 @@ const CONFIG = {
   h1:focus, h2:focus { outline: none; }
   .lead { font-size: 1.06rem; line-height: 1.45; text-wrap: balance; }
   .host { direction: ltr; font-size: .95rem; font-weight: 600; color: var(--muted); }
+  .manage { justify-self: center; align-self: center; display: inline-block; padding: 12px 18px; color: var(--muted); font-size: .9rem; text-decoration: underline; text-underline-offset: 3px; }
   .small { font-size: .92rem; line-height: 1.45; color: var(--muted); }
   .stack { display: flex; flex-direction: column; gap: 14px; }
 
@@ -340,6 +341,7 @@ const CONFIG = {
     </div>
     <p class="small" id="bestLine" hidden></p>
     <p class="host">Hosted by Ran Cohen</p>
+    <a class="manage" href="ran/">ניהול האתר</a>
   </div>
 </main>
 

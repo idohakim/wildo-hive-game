@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0d0904">
-<title>הכוורת: עדכון קישור הכרטיסים</title>
+<title>הכוורת: ניהול האתר</title>
 <style>
   :root { --night: #0d0904; --honey: #ffb915; --cream: #fff2d0; --muted: #cdb88a; --line: #4a3513; --red: #ff8a78; --green: #9be37c; }
   * { box-sizing: border-box; margin: 0; }
@@ -24,31 +24,56 @@
   button, .btn { min-height: 56px; border: 0; border-radius: 16px; font: 900 1.15rem/1.2 inherit; font-family: inherit; font-weight: 900; font-size: 1.15rem; cursor: pointer; background: linear-gradient(#ffd45e, var(--honey) 55%, #ffab00); color: #1b1204; box-shadow: 0 5px 0 #b06a00; }
   button:disabled { opacity: .55; cursor: default; }
   :focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; }
-  #msg { min-height: 1.5em; font-weight: 700; }
-  #msg.bad { color: var(--red); } #msg.ok { color: var(--green); }
+  .msg { min-height: 1.5em; font-weight: 700; }
+  .msg.bad { color: var(--red); } .msg.ok { color: var(--green); }
+  #panel { display: grid; gap: 22px; }
+  input.he { direction: rtl; text-align: right; } input[readonly] { border-color: var(--line); color: var(--muted); }
+  .link { justify-self: center; min-height: 44px; padding: 8px 16px; background: none; box-shadow: none; color: var(--muted); font-weight: 500; font-size: 1rem; text-decoration: underline; text-underline-offset: 3px; }
 </style>
 </head>
 <body>
 <main>
-  <h1 id="title">היי רן</h1>
-  <p id="wait" class="muted">בודקים את הכניסה…</p>
-  <p id="closed" hidden></p>
-  <button id="again" type="button" hidden>לנסות שוב</button>
+  <h1 id="title">ניהול האתר</h1>
 
-  <div id="panel" hidden style="display:grid;gap:22px">
+  <form id="loginForm" hidden novalidate>
+    <label for="user">שם</label>
+    <input id="user" class="he" name="username" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <label for="pass">סיסמה</label>
+    <input id="pass" name="password" type="password" autocomplete="current-password">
+    <button id="loginBtn" type="submit">כניסה</button>
+    <p id="loginMsg" class="msg" role="status"></p>
+    <p class="muted">פעם ראשונה כאן? נכנסים דרך הקישור האישי שקיבלת מעידו, ושם בוחרים סיסמה. הסיסמה נשכחה? גם זה דרך עידו.</p>
+  </form>
+
+  <form id="setForm" hidden novalidate>
+    <p>בוחרים סיסמה פעם אחת, ומכאן והלאה נכנסים איתה מהכפתור ״ניהול האתר״ שבתחתית המשחק.</p>
+    <label for="setUser">שם</label>
+    <input id="setUser" class="he" name="username" autocomplete="username" value="רן" readonly>
+    <label for="new1">סיסמה חדשה</label>
+    <input id="new1" type="password" autocomplete="new-password" aria-describedby="newHint">
+    <p id="newHint" class="muted">לפחות 10 תווים. כמה מילים ביחד זה הכי קל לזכור.</p>
+    <label for="new2">הסיסמה שוב</label>
+    <input id="new2" type="password" autocomplete="new-password">
+    <button id="setBtn" type="submit">לשמור ולהיכנס</button>
+    <p id="setMsg" class="msg" role="status"></p>
+  </form>
+
+  <div id="panel" hidden>
     <section class="now" aria-labelledby="nowT">
-      <h2 id="nowT">הקישור שבמשחק עכשיו</h2>
+      <h2 id="nowT">קישור הרכישה שבמשחק עכשיו</h2>
       <a id="nowUrl" target="_blank" rel="noopener noreferrer"></a>
       <p id="nowAt" class="muted"></p>
     </section>
     <form id="form" novalidate>
       <label for="url">הקישור החדש לשבוע הקרוב</label>
       <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://www.go-out.co/event/...">
-      <p class="muted">מעתיקים את הקישור מ-Go Out, מדביקים כאן ושומרים. כל כפתורי הרכישה במשחק מתעדכנים מיד.</p>
+      <p class="muted">מעתיקים את הקישור מ-Go Out, מדביקים כאן ומעדכנים. כל כפתורי הרכישה במשחק יובילו אליו.</p>
       <button id="save" type="submit">לעדכן את המשחק</button>
-      <p id="msg" role="status"></p>
+      <p id="msg" class="msg" role="status"></p>
     </form>
+    <button id="logout" class="link" type="button">יציאה</button>
   </div>
+  <a class="link" href="../">חזרה למשחק</a>
 </main>
 <script>
 (() => {
@@ -59,10 +84,22 @@ const DEFAULT_URL = 'https://www.go-out.co/event/1798355565094?ref=a3af91i19g'; 
 const VALID = /^https:\/\/(www\.)?go-out\.co\/[A-Za-z0-9\/_?=&%.~+:,#-]+$/;
 const $ = id => document.getElementById(id);
 
-// המפתח מגיע בסוף הקישור האישי (אחרי #) ולכן לא נשלח לשרת האתר. נשמר גם במכשיר של רן
-const fromLink = location.hash.slice(1);
-let key = fromLink;
-try { if (fromLink) localStorage.setItem('hive_ran', fromLink); else key = localStorage.getItem('hive_ran') || ''; } catch { /* אין אחסון */ }
+// המפתח החד-פעמי מגיע בסוף הקישור האישי (אחרי #), ולכן לא נשלח לשרת האתר. הוא משמש רק לבחירת סיסמה
+const key = location.hash.slice(1);
+// הכניסה נשמרת רק עד שסוגרים את הלשונית
+const session = {
+  get() { try { return sessionStorage.getItem('hive_admin') || ''; } catch { return ''; } },
+  set(v) { try { v ? sessionStorage.setItem('hive_admin', v) : sessionStorage.removeItem('hive_admin'); } catch { /* אין אחסון */ } }
+};
+let token = session.get();
+
+const hex = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
+const bytes = s => new TextEncoder().encode(s);
+// הסיסמה עצמה לא יוצאת מהמכשיר. החישוב איטי בכוונה, כדי שניחושים יהיו יקרים
+async function toToken(pass) {
+  const k = await crypto.subtle.importKey('raw', bytes(pass.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes('hive.wildo-games/ran/v1'), iterations: 600000 }, k, 256));
+}
 
 async function call(path, body) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
@@ -72,8 +109,11 @@ async function call(path, body) {
 const write = (path, fields) => ({
   update: { name: `${ROOT}/${path}`, fields }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }]
 });
-// כל עדכון נשלח יחד עם המפתח, והשרת מאשר רק אם הוא נכון
-const proof = () => write('hive_admin/ran', { key: { stringValue: key } });
+// כל פעולה נשלחת יחד עם ההוכחה, והשרת מאשר רק אם היא נכונה
+const proof = () => write('hive_admin/login', { token: { stringValue: token } });
+function say(id, text, kind) { $(id).textContent = text; $(id).className = 'msg ' + (kind || ''); }
+const OFFLINE = 'אין חיבור כרגע. בודקים את האינטרנט ומנסים שוב.';
+function view(id) { for (const v of ['loginForm', 'setForm', 'panel']) $(v).hidden = v !== id; $('title').textContent = id === 'loginForm' ? 'ניהול האתר' : 'היי רן'; }
 
 function showNow(url, at) {
   $('nowUrl').href = url; $('nowUrl').textContent = url;
@@ -88,43 +128,78 @@ async function readNow() {
   const d = await res.json();
   return { url: d.fields.url.stringValue, at: Date.parse(d.fields.at.timestampValue) };
 }
-function closed(text, retry) { $('wait').hidden = true; $('closed').hidden = false; $('closed').textContent = text; $('again').hidden = !retry; }
-
-async function enter() {
-  $('closed').hidden = $('again').hidden = true; $('wait').hidden = false;
-  if (!key) return closed('העמוד הזה נפתח רק דרך הקישור האישי של רן. אם הקישור אבד, מבקשים חדש מעידו.');
-  try {
-    const res = await call(':commit', { writes: [proof()] });
-    if (res.status === 403) return closed('הקישור האישי הזה כבר לא בתוקף. מבקשים חדש מעידו.');
-    if (!res.ok) throw new Error('enter ' + res.status);
-    const now = await readNow();
-    showNow(now.url, now.at);
-    $('wait').hidden = true; $('panel').hidden = false;
-  } catch { closed('אין חיבור כרגע. בודקים את האינטרנט ומנסים שוב.', true); }
+async function openPanel() {
+  const now = await readNow();
+  showNow(now.url, now.at);
+  session.set(token); view('panel');
 }
-$('again').addEventListener('click', enter);
+// נכון = true, סיסמה שגויה = false, תקלה = חריגה
+async function login() {
+  const res = await call(':commit', { writes: [proof()] });
+  if (res.status === 403) return false;
+  if (!res.ok) throw new Error('login ' + res.status);
+  return true;
+}
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('user').value.trim(), pass = $('pass').value;
+  if (!name || !pass) { say('loginMsg', 'צריך למלא שם וסיסמה.', 'bad'); (name ? $('pass') : $('user')).focus(); return; }
+  $('loginBtn').disabled = true; say('loginMsg', 'בודקים…');
+  try {
+    token = await toToken(pass);
+    if (name !== 'רן' || !await login()) { token = ''; say('loginMsg', 'השם או הסיסמה לא נכונים.', 'bad'); $('pass').select(); return; }
+    await openPanel(); $('pass').value = ''; say('loginMsg', '');
+  } catch { token = ''; say('loginMsg', OFFLINE, 'bad'); }
+  finally { $('loginBtn').disabled = false; }
+});
+$('setForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const a = $('new1').value, b = $('new2').value;
+  if ([...a].length < 10) { say('setMsg', 'הסיסמה קצרה מדי. צריך לפחות 10 תווים.', 'bad'); $('new1').focus(); return; }
+  if (a !== b) { say('setMsg', 'שתי הסיסמאות לא זהות.', 'bad'); $('new2').focus(); return; }
+  $('setBtn').disabled = true; say('setMsg', 'שומרים…');
+  try {
+    token = await toToken(a);
+    const hash = hex(await crypto.subtle.digest('SHA-256', bytes(token)));
+    const res = await call(':commit', { writes: [write('hive_admin/ran', { key: { stringValue: key } }), write('hive_admin/pass', { hash: { stringValue: hash } })] });
+    if (res.status === 403) { // כבר נבחרה סיסמה, או שהקישור לא נכון
+      token = ''; view('loginForm'); say('loginMsg', 'הקישור האישי כבר נוצל או לא תקין. נכנסים עם הסיסמה שנבחרה.', 'bad'); return;
+    }
+    if (!res.ok) throw new Error('set ' + res.status);
+    history.replaceState(null, '', location.pathname); // המפתח כבר לא נחוץ בכתובת
+    await openPanel(); $('new1').value = $('new2').value = '';
+    say('msg', 'הסיסמה נשמרה. בפעם הבאה נכנסים איתה מ״ניהול האתר״.', 'ok');
+  } catch { say('setMsg', OFFLINE, 'bad'); }
+  finally { $('setBtn').disabled = false; }
+});
+$('logout').addEventListener('click', () => { token = ''; session.set(''); say('msg', ''); view('loginForm'); });
 
-function say(text, kind) { $('msg').textContent = text; $('msg').className = kind || ''; }
 $('form').addEventListener('submit', async e => {
   e.preventDefault();
   // גם אם הודבקה הודעה שלמה, לוקחים ממנה רק את הקישור
   let url = ($('url').value.match(/(https?:\/\/)?(www\.)?go-out\.co\/\S+/i) || [''])[0];
   if (url) url = 'https://' + url.replace(/^https?:\/\//i, '').replace(/^(www\.)?go-out\.co/i, m => m.toLowerCase());
-  if (!$('url').value.trim()) { say('צריך להדביק קישור.', 'bad'); $('url').focus(); return; }
-  if (!VALID.test(url) || url.length > 300) { say('זה לא נראה כמו קישור של Go Out. מעתיקים אותו שוב מעמוד האירוע.', 'bad'); $('url').focus(); return; }
-  $('save').disabled = true; say('שומרים…');
+  if (!$('url').value.trim()) { say('msg', 'צריך להדביק קישור.', 'bad'); $('url').focus(); return; }
+  if (!VALID.test(url) || url.length > 300) { say('msg', 'זה לא נראה כמו קישור של Go Out. מעתיקים אותו שוב מעמוד האירוע.', 'bad'); $('url').focus(); return; }
+  $('save').disabled = true; say('msg', 'שומרים…');
   try {
     const res = await call(':commit', { writes: [proof(), write('hive_config/tickets', { url: { stringValue: url } })] });
-    if (res.status === 403) { say('העדכון לא אושר. מבקשים מעידו קישור אישי חדש.', 'bad'); return; }
+    if (res.status === 403) { say('msg', 'העדכון לא אושר. יוצאים ונכנסים שוב.', 'bad'); return; }
     if (!res.ok) throw new Error('save ' + res.status);
     const now = await readNow(); // קוראים בחזרה, כדי לאשר רק מה שבאמת נשמר
     showNow(now.url, now.at);
     if (now.url !== url) throw new Error('mismatch');
-    $('url').value = ''; say('עודכן. המשחק כבר מוביל לקישור החדש. כדאי ללחוץ עליו למעלה ולוודא שזה הערב הנכון.', 'ok');
-  } catch { say('השמירה לא אושרה. בודקים את האינטרנט ומנסים שוב.', 'bad'); }
+    $('url').value = ''; say('msg', 'עודכן. המשחק כבר מוביל לקישור החדש. כדאי ללחוץ עליו למעלה ולוודא שזה הערב הנכון.', 'ok');
+  } catch { say('msg', 'השמירה לא אושרה. בודקים את האינטרנט ומנסים שוב.', 'bad'); }
   finally { $('save').disabled = false; }
 });
-enter();
+(async () => {
+  if (token) { // רענון העמוד בזמן שמחוברים
+    try { if (await login()) { await openPanel(); return; } } catch { /* נכנסים מחדש */ }
+    token = ''; session.set('');
+  }
+  view(key ? 'setForm' : 'loginForm');
+})();
 })();
 </script>
 </body>
