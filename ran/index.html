@@ -27,7 +27,6 @@
   .msg { min-height: 1.5em; font-weight: 700; }
   .msg.bad { color: var(--red); } .msg.ok { color: var(--green); }
   #panel { display: grid; gap: 22px; }
-  input.he { direction: rtl; text-align: right; } input[readonly] { border-color: var(--line); color: var(--muted); }
   .second { background: none; box-shadow: none; border: 2px solid var(--honey); color: var(--honey); }
   .link { justify-self: center; min-height: 44px; padding: 8px 16px; background: none; box-shadow: none; color: var(--muted); font-weight: 500; font-size: 1rem; text-decoration: underline; text-underline-offset: 3px; }
 </style>
@@ -37,27 +36,22 @@
   <h1 id="title">ניהול האתר</h1>
 
   <form id="loginForm" hidden novalidate>
-    <label for="user">שם</label>
-    <input id="user" class="he" name="username" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <label for="user">מייל</label>
+    <input id="user" name="username" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false">
     <label for="pass">סיסמה</label>
     <input id="pass" name="password" type="password" autocomplete="current-password">
     <button id="loginBtn" type="submit">כניסה</button>
     <p id="loginMsg" class="msg" role="status"></p>
-    <button id="first" class="second" type="button">כניסה ראשונה</button>
-    <p class="muted">הסיסמה נשכחה? עידו יכול לאפס אותה.</p>
+    <button id="first" class="second" type="button">כניסה למשתמש חדש</button>
+    <button id="forgot" class="link" type="button">שכחתי סיסמה</button>
   </form>
 
-  <form id="setForm" hidden novalidate>
-    <p>בוחרים סיסמה פעם אחת, ומעכשיו נכנסים איתה.</p>
-    <label for="setUser">שם</label>
-    <input id="setUser" class="he" name="username" autocomplete="username" value="רן" readonly>
-    <label for="new1">סיסמה חדשה</label>
-    <input id="new1" type="password" autocomplete="new-password" aria-describedby="newHint">
-    <p id="newHint" class="muted">לפחות 10 תווים. כמה מילים ביחד זה הכי קל לזכור.</p>
-    <label for="new2">הסיסמה שוב</label>
-    <input id="new2" type="password" autocomplete="new-password">
-    <button id="setBtn" type="submit">לשמור ולהיכנס</button>
-    <p id="setMsg" class="msg" role="status"></p>
+  <form id="mailForm" hidden novalidate>
+    <p>כותבים את המייל, ונשלח אליו קישור לבחירת סיסמה. כך אנחנו יודעים שזה באמת אתה.</p>
+    <label for="mail">מייל</label>
+    <input id="mail" name="username" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <button id="mailBtn" type="submit">לשלוח לי קישור</button>
+    <p id="mailMsg" class="msg" role="status"></p>
     <button id="back" class="link" type="button">כבר יש לי סיסמה</button>
   </form>
 
@@ -92,29 +86,34 @@ const session = {
   get() { try { return sessionStorage.getItem('hive_admin') || ''; } catch { return ''; } },
   set(v) { try { v ? sessionStorage.setItem('hive_admin', v) : sessionStorage.removeItem('hive_admin'); } catch { /* אין אחסון */ } }
 };
-let token = session.get();
+let refresh = session.get(), idToken = '';
 
-const hex = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
-const bytes = s => new TextEncoder().encode(s);
-// הסיסמה עצמה לא יוצאת מהמכשיר. החישוב איטי בכוונה, כדי שניחושים יהיו יקרים
-async function toToken(pass) {
-  const k = await crypto.subtle.importKey('raw', bytes(pass.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
-  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes('hive.wildo-games/ran/v1'), iterations: 600000 }, k, 256));
-}
-
-async function call(path, body) {
+async function send(url, options = {}) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
-  try { return await fetch(`${BASE}${path}?key=${API_KEY}`, body ? { method: 'POST', body: JSON.stringify(body), signal: ctl.signal } : { signal: ctl.signal, cache: 'no-store' }); }
+  try { return await fetch(url, { cache: 'no-store', ...options, signal: ctl.signal }); }
   finally { clearTimeout(timer); }
 }
-const write = (path, fields) => ({
-  update: { name: `${ROOT}/${path}`, fields }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }]
+// הסיסמאות והמיילים מנוהלים ב-Firebase Authentication. מחזיר תשובה, או זורק שגיאה עם code
+async function auth(action, body) {
+  const res = await send(`https://identitytoolkit.googleapis.com/v1/accounts:${action}?key=${API_KEY}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Firebase-Locale': 'he' }, body: JSON.stringify(body)
+  });
+  const d = await res.json();
+  if (!res.ok) throw Object.assign(new Error('auth'), { code: String(d.error && d.error.message || res.status).split(' ')[0] });
+  return d;
+}
+async function renew() {
+  const res = await send(`https://securetoken.googleapis.com/v1/token?key=${API_KEY}`, { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh }) });
+  if (!res.ok) throw Object.assign(new Error('renew'), { code: 'EXPIRED' });
+  const d = await res.json(); idToken = d.id_token; refresh = d.refresh_token; session.set(refresh);
+}
+const call = (path, body) => send(`${BASE}${path}?key=${API_KEY}`, {
+  headers: { ...(idToken && { Authorization: 'Bearer ' + idToken }), ...(body && { 'Content-Type': 'application/json' }) },
+  ...(body && { method: 'POST', body: JSON.stringify(body) })
 });
-// כל פעולה נשלחת יחד עם ההוכחה, והשרת מאשר רק אם היא נכונה
-const proof = () => write('hive_admin/login', { token: { stringValue: token } });
 function say(id, text, kind) { $(id).textContent = text; $(id).className = 'msg ' + (kind || ''); }
 const OFFLINE = 'אין חיבור כרגע. בודקים את האינטרנט ומנסים שוב.';
-function view(id) { for (const v of ['loginForm', 'setForm', 'panel']) $(v).hidden = v !== id; $('title').textContent = id === 'loginForm' ? 'ניהול האתר' : 'היי רן'; }
+function view(id) { for (const v of ['loginForm', 'mailForm', 'panel']) $(v).hidden = v !== id; $('title').textContent = id === 'panel' ? 'היי רן' : 'ניהול האתר'; }
 
 function showNow(url, at) {
   $('nowUrl').href = url; $('nowUrl').textContent = url;
@@ -132,49 +131,62 @@ async function readNow() {
 async function openPanel() {
   const now = await readNow();
   showNow(now.url, now.at);
-  session.set(token); view('panel');
+  session.set(refresh); view('panel');
 }
-// נכון = true, סיסמה שגויה = false, תקלה = חריגה
-async function login() {
-  const res = await call(':commit', { writes: [proof()] });
+function signOut() { refresh = idToken = ''; session.set(''); }
+// רק המייל שהוגדר כמנהל יכול לקרוא את המסמך הזה, ורק אחרי שאושר
+async function isManager() {
+  const res = await call('/hive_admin/manager');
   if (res.status === 403) return false;
-  if (!res.ok) throw new Error('login ' + res.status);
+  if (!res.ok) throw new Error('manager ' + res.status);
   return true;
 }
+async function signIn(email, password) {
+  const d = await auth('signInWithPassword', { email, password, returnSecureToken: true });
+  idToken = d.idToken; refresh = d.refreshToken;
+  if (!await isManager()) { signOut(); return false; }
+  await openPanel(); return true;
+}
+const WRONG = ['INVALID_LOGIN_CREDENTIALS', 'EMAIL_NOT_FOUND', 'INVALID_PASSWORD', 'INVALID_EMAIL', 'USER_DISABLED'];
+const BACK = 'https://hive.wildo-games.idohakim.com/ran/?saved=1'; // לכאן חוזרים אחרי בחירת הסיסמה
+const BUSY = 'יותר מדי ניסיונות. מחכים כמה דקות ומנסים שוב.';
+const NOT_MANAGER = 'המייל והסיסמה נכונים, אבל עידו עוד לא אישר למייל הזה לנהל את האתר. אחרי שיאשר, נכנסים כאן שוב.';
+const isMail = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const name = $('user').value.trim(), pass = $('pass').value;
-  if (!name || !pass) { say('loginMsg', 'צריך למלא שם וסיסמה.', 'bad'); (name ? $('pass') : $('user')).focus(); return; }
+  const email = $('user').value.trim(), pass = $('pass').value;
+  if (!isMail(email)) { say('loginMsg', 'צריך לכתוב מייל מלא.', 'bad'); $('user').focus(); return; }
+  if (!pass) { say('loginMsg', 'צריך לכתוב סיסמה.', 'bad'); $('pass').focus(); return; }
   $('loginBtn').disabled = true; say('loginMsg', 'בודקים…');
   try {
-    token = await toToken(pass);
-    if (name !== 'רן' || !await login()) { token = ''; say('loginMsg', 'השם או הסיסמה לא נכונים.', 'bad'); $('pass').select(); return; }
-    await openPanel(); $('pass').value = ''; say('loginMsg', '');
-  } catch { token = ''; say('loginMsg', OFFLINE, 'bad'); }
-  finally { $('loginBtn').disabled = false; }
+    if (await signIn(email, pass)) { $('pass').value = ''; say('loginMsg', ''); }
+    else say('loginMsg', NOT_MANAGER, 'bad');
+  } catch (err) {
+    signOut();
+    say('loginMsg', WRONG.includes(err.code) ? 'המייל או הסיסמה לא נכונים.' : err.code === 'TOO_MANY_ATTEMPTS_TRY_LATER' ? BUSY : OFFLINE, 'bad');
+  } finally { $('loginBtn').disabled = false; }
 });
-$('setForm').addEventListener('submit', async e => {
+$('mailForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const a = $('new1').value, b = $('new2').value;
-  if ([...a].length < 10) { say('setMsg', 'הסיסמה קצרה מדי. צריך לפחות 10 תווים.', 'bad'); $('new1').focus(); return; }
-  if (a !== b) { say('setMsg', 'שתי הסיסמאות לא זהות.', 'bad'); $('new2').focus(); return; }
-  $('setBtn').disabled = true; say('setMsg', 'שומרים…');
+  const email = $('mail').value.trim();
+  if (!isMail(email)) { say('mailMsg', 'צריך לכתוב מייל מלא.', 'bad'); $('mail').focus(); return; }
+  $('mailBtn').disabled = true; say('mailMsg', 'שולחים…');
   try {
-    token = await toToken(a);
-    const hash = hex(await crypto.subtle.digest('SHA-256', bytes(token)));
-    const res = await call(':commit', { writes: [write('hive_admin/owner', { hash: { stringValue: hash } })] });
-    if (res.status === 403) { // כבר נבחרה סיסמה
-      token = ''; view('loginForm'); say('loginMsg', 'כבר נבחרה סיסמה לאתר. נכנסים איתה, ואם היא לא ידועה פונים לעידו.', 'bad'); return;
-    }
-    if (!res.ok) throw new Error('set ' + res.status);
-    await openPanel(); $('new1').value = $('new2').value = '';
-    say('msg', 'הסיסמה נשמרה. בפעם הבאה נכנסים איתה מ״ניהול האתר״.', 'ok');
-  } catch { say('setMsg', OFFLINE, 'bad'); }
-  finally { $('setBtn').disabled = false; }
+    // בפעם הראשונה נפתח חשבון עם סיסמה אקראית שאף אחד לא רואה. הסיסמה האמיתית נבחרת רק דרך המייל
+    const random = [...crypto.getRandomValues(new Uint8Array(32))].map(x => x.toString(16).padStart(2, '0')).join('');
+    try { await auth('signUp', { email, password: random }); }
+    catch (err) { if (!['EMAIL_EXISTS', 'ADMIN_ONLY_OPERATION', 'OPERATION_NOT_ALLOWED'].includes(err.code)) throw err; }
+    try { await auth('sendOobCode', { requestType: 'PASSWORD_RESET', email, continueUrl: BACK }); }
+    catch (err) { if (err.code !== 'EMAIL_NOT_FOUND') throw err; }
+    say('mailMsg', 'שלחנו קישור למייל. פותחים אותו ובוחרים סיסמה. לא הגיע? בודקים גם בספאם.', 'ok');
+  } catch (err) {
+    say('mailMsg', /^(TOO_MANY|RESET_PASSWORD_EXCEED|QUOTA)/.test(err.code || '') ? BUSY : err.code === 'INVALID_EMAIL' ? 'המייל לא תקין.' : err.code ? 'השליחה לא הצליחה. מנסים שוב עוד כמה דקות.' : OFFLINE, 'bad');
+  } finally { $('mailBtn').disabled = false; }
 });
-$('first').addEventListener('click', () => { say('setMsg', ''); view('setForm'); $('new1').focus(); });
+for (const id of ['first', 'forgot']) $(id).addEventListener('click', () => { say('mailMsg', ''); $('mail').value = $('user').value; view('mailForm'); $('mail').focus(); });
 $('back').addEventListener('click', () => { say('loginMsg', ''); view('loginForm'); $('user').focus(); });
-$('logout').addEventListener('click', () => { token = ''; session.set(''); say('msg', ''); view('loginForm'); });
+$('logout').addEventListener('click', () => { signOut(); say('msg', ''); view('loginForm'); });
 
 $('form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -185,22 +197,29 @@ $('form').addEventListener('submit', async e => {
   if (!VALID.test(url) || url.length > 300) { say('msg', 'זה לא נראה כמו קישור של Go Out. מעתיקים אותו שוב מעמוד האירוע.', 'bad'); $('url').focus(); return; }
   $('save').disabled = true; say('msg', 'שומרים…');
   try {
-    const res = await call(':commit', { writes: [proof(), write('hive_config/tickets', { url: { stringValue: url } })] });
+    await renew();
+    const res = await call(':commit', { writes: [{
+      update: { name: `${ROOT}/hive_config/tickets`, fields: { url: { stringValue: url } } },
+      updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }]
+    }] });
     if (res.status === 403) { say('msg', 'העדכון לא אושר. יוצאים ונכנסים שוב.', 'bad'); return; }
     if (!res.ok) throw new Error('save ' + res.status);
     const now = await readNow(); // קוראים בחזרה, כדי לאשר רק מה שבאמת נשמר
     showNow(now.url, now.at);
     if (now.url !== url) throw new Error('mismatch');
     $('url').value = ''; say('msg', 'עודכן. המשחק כבר מוביל לקישור החדש. כדאי ללחוץ עליו למעלה ולוודא שזה הערב הנכון.', 'ok');
-  } catch { say('msg', 'השמירה לא אושרה. בודקים את האינטרנט ומנסים שוב.', 'bad'); }
-  finally { $('save').disabled = false; }
+  } catch (err) {
+    if (err.code === 'EXPIRED') { signOut(); say('msg', ''); view('loginForm'); say('loginMsg', 'צריך להיכנס שוב.', 'bad'); return; }
+    say('msg', 'השמירה לא אושרה. בודקים את האינטרנט ומנסים שוב.', 'bad');
+  } finally { $('save').disabled = false; }
 });
 (async () => {
-  if (token) { // רענון העמוד בזמן שמחוברים
-    try { if (await login()) { await openPanel(); return; } } catch { /* נכנסים מחדש */ }
-    token = ''; session.set('');
+  if (refresh) { // רענון העמוד בזמן שמחוברים
+    try { await renew(); if (await isManager()) { await openPanel(); return; } } catch { /* נכנסים מחדש */ }
+    signOut();
   }
   view('loginForm');
+  if (new URLSearchParams(location.search).has('saved')) { history.replaceState(null, '', location.pathname); say('loginMsg', 'הסיסמה נשמרה. נכנסים כאן עם המייל והסיסמה.', 'ok'); }
 })();
 })();
 </script>

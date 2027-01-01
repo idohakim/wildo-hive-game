@@ -39,25 +39,18 @@ service cloud.firestore {
       allow create: if id.matches('^HIVE-[0-9]{4}-[A-Z]{2}-[a-z0-9]{10}$') && hiveValid(request.resource.data)
         && request.resource.data.keys().hasOnly(['name', 'time', 'hits', 'at']);
     }
-    // ניהול האתר של רן: בכניסה הראשונה נבחרת סיסמה, ומאז רק איתה מעדכנים. אף אחד לא יכול לקרוא את hive_admin.
-    // בדיקת הזמן (at == request.time) מונעת שימוש בהוכחה ישנה ששמורה במסד.
-    // לאיפוס סיסמה: מוחקים בקונסולה את המסמך hive_admin/owner, ואז "כניסה ראשונה" נפתחת שוב.
-    function ranPass(d) {
-      return d.keys().hasOnly(['token', 'at']) && d.token is string && d.at == request.time
-        && hashing.sha256(d.token).toHexString().lower() == get(/databases/$(database)/documents/hive_admin/owner).data.hash;
+    // ניהול האתר: נכנסים עם מייל וסיסמה (Firebase Authentication). המייל של המנהל שמור רק במסד, במסמך
+    // hive_admin/manager בשדה email (אותיות קטנות), ומשנים אותו רק בקונסולה. נדרש מייל שאושר.
+    function isManager() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email == get(/databases/$(database)/documents/hive_admin/manager).data.email;
     }
-    function passValid(d) {
-      return d.keys().hasOnly(['hash', 'at']) && d.hash is string && d.hash.matches('^[0-9a-f]{64}$') && d.at == request.time;
-    }
-    match /hive_admin/login {
-      allow create, update: if ranPass(request.resource.data);
-    }
-    match /hive_admin/owner {
-      allow create: if passValid(request.resource.data);
+    match /hive_admin/manager {
+      allow get: if isManager();
     }
     match /hive_config/tickets {
       allow get: if true;
-      allow create, update: if ranPass(getAfter(/databases/$(database)/documents/hive_admin/login).data)
+      allow create, update: if isManager()
         && request.resource.data.keys().hasOnly(['url', 'at'])
         && request.resource.data.at == request.time
         && request.resource.data.url is string && request.resource.data.url.size() <= 300
