@@ -17,7 +17,7 @@ const CONFIG = {
   GAME_SECONDS: 60,         // כמה שניות יש למשחק
   HEARTS: 3,                // כמה לבבות יש בהתחלה
   STINGS: 1,                // כמה עוקצים יש בהתחלה
-  TICKETS_URL: 'https://www.go-out.co/event/1798355565094?ref=a3af91i19g', // קישור הכרטיסים
+  TICKETS_URL: 'https://www.go-out.co/event/1798355565094?ref=a3af91i19g', // קישור ברירת מחדל. רן מעדכן את הקישור השבועי בעמוד /ran/
   TICKET_PRICE: '25 ש״ח',    // מחיר כרטיס, מופיע בכפתורי הרכישה
   EVENT_TEXT: 'יום רביעי, פתיחת דלתות 20:30, Hive, רוטשילד 33 תל אביב', // מתי ואיפה
   // לוח הזמנים לפי שעון ישראל. ימים: 0 = ראשון, 3 = רביעי, 4 = חמישי
@@ -1893,7 +1893,6 @@ function openLinkBox() {
   if (d.showModal) d.showModal(); else d.setAttribute('open', '');
 }
 for (const a of document.querySelectorAll('.js-tickets')) {
-  a.href = CONFIG.TICKETS_URL;
   a.addEventListener('click', e => {
     e.preventDefault();
     let w = null;
@@ -1901,8 +1900,23 @@ for (const a of document.querySelectorAll('.js-tickets')) {
     if (!w || inFrame) openLinkBox(); // נחסם, או שאי אפשר לדעת בוודאות
   });
 }
-$('linkText').href = CONFIG.TICKETS_URL;
-$('linkText').textContent = CONFIG.TICKETS_URL;
+function setTicketsUrl(url) {
+  CONFIG.TICKETS_URL = url;
+  for (const a of document.querySelectorAll('.js-tickets')) a.href = url;
+  $('linkText').href = url; $('linkText').textContent = url;
+}
+setTicketsUrl(CONFIG.TICKETS_URL);
+// הקישור השבועי שרן עדכן. אם אין חיבור או שהקישור לא תקין, נשאר הקודם
+async function loadTicketsUrl() {
+  try {
+    const res = await cloud.call('/hive_config/tickets');
+    if (!res.ok) return;
+    const url = (await res.json()).fields.url.stringValue;
+    if (/^https:\/\/(www\.)?go-out\.co\/[A-Za-z0-9\/_?=&%.~+:,#-]+$/.test(url)) setTicketsUrl(url);
+  } catch { /* נשאר הקישור הקודם */ }
+}
+loadTicketsUrl();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadTicketsUrl(); });
 $('btnCloseLink').addEventListener('click', () => { const d = $('linkBox'); d.close ? d.close() : d.removeAttribute('open'); });
 $('btnCopy').addEventListener('click', async () => {
   let ok = false;

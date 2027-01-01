@@ -39,6 +39,23 @@ service cloud.firestore {
       allow create: if id.matches('^HIVE-[0-9]{4}-[A-Z]{2}-[a-z0-9]{10}$') && hiveValid(request.resource.data)
         && request.resource.data.keys().hasOnly(['name', 'time', 'hits', 'at']);
     }
+    // קישור הכרטיסים השבועי: כולם קוראים, ורק מי שמחזיק במפתח של רן מעדכן. כאן שמור רק גיבוב של המפתח.
+    // המפתח נשלח באותה פעולה אל hive_admin, שאף אחד לא יכול לקרוא. בדיקת הזמן מונעת שימוש במפתח ישן ששמור שם
+    function ranKey(d) {
+      return d.keys().hasOnly(['key', 'at']) && d.key is string && d.at == request.time
+        && hashing.sha256(d.key).toHexString().lower() == 'c95c0a6390050f681b9c067dc13c71a296c8ec73b9053309d3c1d209b4911114';
+    }
+    match /hive_admin/ran {
+      allow create, update: if ranKey(request.resource.data);
+    }
+    match /hive_config/tickets {
+      allow get: if true;
+      allow create, update: if ranKey(getAfter(/databases/$(database)/documents/hive_admin/ran).data)
+        && request.resource.data.keys().hasOnly(['url', 'at'])
+        && request.resource.data.at == request.time
+        && request.resource.data.url is string && request.resource.data.url.size() <= 300
+        && request.resource.data.url.matches('^https://(www[.])?go-out[.]co/[A-Za-z0-9/_?=&%.~+:,#-]+$');
+    }
     match /{document=**} { allow read, write: if false; }
   }
 }

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0d0904">
+<title>הכוורת: עדכון קישור הכרטיסים</title>
+<style>
+  :root { --night: #0d0904; --honey: #ffb915; --cream: #fff2d0; --muted: #cdb88a; --line: #4a3513; --red: #ff8a78; --green: #9be37c; }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { min-height: 100dvh; background: radial-gradient(90% 50% at 50% 0, rgba(224,138,0,.22), transparent 70%), var(--night); color: var(--cream); font: 400 1.05rem/1.5 Rubik, Heebo, "Arial Hebrew", "Noto Sans Hebrew", Arial, sans-serif; }
+  main { max-width: 460px; margin: 0 auto; padding: 36px 20px 40px; display: grid; gap: 22px; }
+  h1 { font-size: 1.9rem; line-height: 1.15; font-weight: 900; color: var(--honey); }
+  h2 { font-size: 1.05rem; font-weight: 800; }
+  .muted { color: var(--muted); }
+  .now { border: 2px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 8px; }
+  .now a { direction: ltr; text-align: left; overflow-wrap: anywhere; color: var(--honey); }
+  form { display: grid; gap: 12px; }
+  label { font-weight: 800; font-size: 1.15rem; }
+  input { width: 100%; height: 58px; direction: ltr; text-align: left; border-radius: 16px; border: 2px solid var(--honey); background: #1d1407; color: var(--cream); font: 500 1rem/1 inherit; font-family: inherit; font-size: 1rem; padding: 0 14px; }
+  button, .btn { min-height: 56px; border: 0; border-radius: 16px; font: 900 1.15rem/1.2 inherit; font-family: inherit; font-weight: 900; font-size: 1.15rem; cursor: pointer; background: linear-gradient(#ffd45e, var(--honey) 55%, #ffab00); color: #1b1204; box-shadow: 0 5px 0 #b06a00; }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 3px solid var(--cream); outline-offset: 3px; }
+  #msg { min-height: 1.5em; font-weight: 700; }
+  #msg.bad { color: var(--red); } #msg.ok { color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">היי רן</h1>
+  <p id="wait" class="muted">בודקים את הכניסה…</p>
+  <p id="closed" hidden></p>
+  <button id="again" type="button" hidden>לנסות שוב</button>
+
+  <div id="panel" hidden style="display:grid;gap:22px">
+    <section class="now" aria-labelledby="nowT">
+      <h2 id="nowT">הקישור שבמשחק עכשיו</h2>
+      <a id="nowUrl" target="_blank" rel="noopener noreferrer"></a>
+      <p id="nowAt" class="muted"></p>
+    </section>
+    <form id="form" novalidate>
+      <label for="url">הקישור החדש לשבוע הקרוב</label>
+      <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://www.go-out.co/event/...">
+      <p class="muted">מעתיקים את הקישור מ-Go Out, מדביקים כאן ושומרים. כל כפתורי הרכישה במשחק מתעדכנים מיד.</p>
+      <button id="save" type="submit">לעדכן את המשחק</button>
+      <p id="msg" role="status"></p>
+    </form>
+  </div>
+</main>
+<script>
+(() => {
+'use strict';
+const API_KEY = 'AIzaSyBlxHh012w5qQVnxt6YJk0TSYRJs6_HJLs', ROOT = 'projects/mi-sheyagia-rahok/databases/(default)/documents';
+const BASE = 'https://firestore.googleapis.com/v1/' + ROOT;
+const DEFAULT_URL = 'https://www.go-out.co/event/1798355565094?ref=a3af91i19g'; // הקישור שבקובץ המשחק, עד העדכון הראשון
+const VALID = /^https:\/\/(www\.)?go-out\.co\/[A-Za-z0-9\/_?=&%.~+:,#-]+$/;
+const $ = id => document.getElementById(id);
+
+// המפתח מגיע בסוף הקישור האישי (אחרי #) ולכן לא נשלח לשרת האתר. נשמר גם במכשיר של רן
+const fromLink = location.hash.slice(1);
+let key = fromLink;
+try { if (fromLink) localStorage.setItem('hive_ran', fromLink); else key = localStorage.getItem('hive_ran') || ''; } catch { /* אין אחסון */ }
+
+async function call(path, body) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
+  try { return await fetch(`${BASE}${path}?key=${API_KEY}`, body ? { method: 'POST', body: JSON.stringify(body), signal: ctl.signal } : { signal: ctl.signal, cache: 'no-store' }); }
+  finally { clearTimeout(timer); }
+}
+const write = (path, fields) => ({
+  update: { name: `${ROOT}/${path}`, fields }, updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }]
+});
+// כל עדכון נשלח יחד עם המפתח, והשרת מאשר רק אם הוא נכון
+const proof = () => write('hive_admin/ran', { key: { stringValue: key } });
+
+function showNow(url, at) {
+  $('nowUrl').href = url; $('nowUrl').textContent = url;
+  if (!at) { $('nowAt').textContent = 'עוד לא עודכן מכאן.'; return; }
+  const days = Math.floor((Date.now() - at) / 864e5);
+  $('nowAt').textContent = 'עודכן ב-' + new Date(at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) + (days >= 7 ? '. עבר יותר משבוע, כדאי לבדוק שזה הערב הנכון.' : '');
+}
+async function readNow() {
+  const res = await call('/hive_config/tickets');
+  if (res.status === 404) return { url: DEFAULT_URL, at: 0 };
+  if (!res.ok) throw new Error('read ' + res.status);
+  const d = await res.json();
+  return { url: d.fields.url.stringValue, at: Date.parse(d.fields.at.timestampValue) };
+}
+function closed(text, retry) { $('wait').hidden = true; $('closed').hidden = false; $('closed').textContent = text; $('again').hidden = !retry; }
+
+async function enter() {
+  $('closed').hidden = $('again').hidden = true; $('wait').hidden = false;
+  if (!key) return closed('העמוד הזה נפתח רק דרך הקישור האישי של רן. אם הקישור אבד, מבקשים חדש מעידו.');
+  try {
+    const res = await call(':commit', { writes: [proof()] });
+    if (res.status === 403) return closed('הקישור האישי הזה כבר לא בתוקף. מבקשים חדש מעידו.');
+    if (!res.ok) throw new Error('enter ' + res.status);
+    const now = await readNow();
+    showNow(now.url, now.at);
+    $('wait').hidden = true; $('panel').hidden = false;
+  } catch { closed('אין חיבור כרגע. בודקים את האינטרנט ומנסים שוב.', true); }
+}
+$('again').addEventListener('click', enter);
+
+function say(text, kind) { $('msg').textContent = text; $('msg').className = kind || ''; }
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  // גם אם הודבקה הודעה שלמה, לוקחים ממנה רק את הקישור
+  let url = ($('url').value.match(/(https?:\/\/)?(www\.)?go-out\.co\/\S+/i) || [''])[0];
+  if (url) url = 'https://' + url.replace(/^https?:\/\//i, '').replace(/^(www\.)?go-out\.co/i, m => m.toLowerCase());
+  if (!$('url').value.trim()) { say('צריך להדביק קישור.', 'bad'); $('url').focus(); return; }
+  if (!VALID.test(url) || url.length > 300) { say('זה לא נראה כמו קישור של Go Out. מעתיקים אותו שוב מעמוד האירוע.', 'bad'); $('url').focus(); return; }
+  $('save').disabled = true; say('שומרים…');
+  try {
+    const res = await call(':commit', { writes: [proof(), write('hive_config/tickets', { url: { stringValue: url } })] });
+    if (res.status === 403) { say('העדכון לא אושר. מבקשים מעידו קישור אישי חדש.', 'bad'); return; }
+    if (!res.ok) throw new Error('save ' + res.status);
+    const now = await readNow(); // קוראים בחזרה, כדי לאשר רק מה שבאמת נשמר
+    showNow(now.url, now.at);
+    if (now.url !== url) throw new Error('mismatch');
+    $('url').value = ''; say('עודכן. המשחק כבר מוביל לקישור החדש. כדאי ללחוץ עליו למעלה ולוודא שזה הערב הנכון.', 'ok');
+  } catch { say('השמירה לא אושרה. בודקים את האינטרנט ומנסים שוב.', 'bad'); }
+  finally { $('save').disabled = false; }
+});
+enter();
+})();
+</script>
+</body>
+</html>
